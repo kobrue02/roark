@@ -67,14 +67,15 @@ Trained from scratch on SlimPajama-627B matching \ark{}'s exact recipe across 40
 \label{sec:intro}
 
 \ark{}~\citep{bick2026ark} bridges softmax attention and linear recurrence~\citep{yang2024gla,dao2024mamba2,yang2025gdn} by routing $\approx 10\%$ of tokens to a sparse KV cache and folding the remaining $90\%$ into a decayed recurrent state under one shared denominator.
+In doing so, it retains a dense $d \times d$ channel-wise output gate (\texttt{g\_proj}) inherited from pure linear-recurrent architectures.
 
 In modernist architecture, \emph{form follows function}~\citep{sullivan1896tall}: any element that is not load-bearing is ornament.
-Auditing \ark{} through this lens, its router and unified memory are load-bearing, whereas its dense $d \times d$ channel-wise output gate (\texttt{g\_proj})---25.2M parameters at 400M and 183.5M at 2B---is largely unnecessary.
-Removing output gating altogether still hurts validation loss and extrapolated retrieval, showing that \emph{head-level} output control matters; however, a single scalar head gate ($\sigma(w_h^\top x + b_h)$, $64\times$--$128\times$ smaller) suffices to preserve retrieval while freeing almost the entire gate budget.
+Under grouped-query attention, \ark{}'s dense output gate grows quadratically with model width, consuming over 8\% of non-embedding parameters---more than twice all key and value projections combined---even though sparse softmax already handles exact retrieval and the immediately following SwiGLU block~\citep{shazeer2020glu} already applies a wider channel-wise gated nonlinearity.
+This raises a basic structural question: does every channel inside an attention head actually need its own output gate, or is a single scalar gate per head sufficient?
 
-In the spirit of Howard Roark---the fictional modernist architect~\citep{rand1943fountainhead} who stripped superfluous ornament down to clean structural form---we introduce \textbf{\roark{}} (\emph{Reduced-Ornament Ark}).
-Reinvesting the freed gate parameters into wider SwiGLU~\citep{shazeer2020glu} layers gives our flagship \textbf{\roark{}} a strict quality--efficiency Pareto win at $\le$ total parameters, identical 10\% KV memory, and matched 64K decoding ($19.6\times$ faster than full attention).
-Keeping the feed-forward width fixed (\roarklite{}) yields a 7--8\% smaller model that trains ($+3.1\%$) and decodes ($+5.5\%$ at 64K) even faster at \est{matched} quality.
+In the spirit of Howard Roark---the fictional modernist architect~\citep{rand1943fountainhead} who stripped superfluous ornament down to clean structural form---we introduce \textbf{\roark{}} (\emph{Reduced-Ornament Ark}), which replaces dense per-channel output gating with an $O(dH)$ scalar head gate.
+We study two operating points enabled by this simplification: our flagship \textbf{\roark{}}, which reinvests the freed gate budget into wider SwiGLU layers at no extra parameters, and \textbf{\roarklite{}}, which keeps feed-forward width fixed to reduce total model size and weight traffic.
+Below, we audit \ark{}'s parameter budget and describe our fused head-gate kernel (Section~\ref{sec:method}), evaluate scaling on SlimPajama-627B across 400M--2B parameters alongside a pure linear-attention check (Sections~\ref{sec:setup}--\ref{sec:results}), and examine head-gate behavior and long-context decoding throughput on H100 GPUs (Section~\ref{sec:mech}).
 
 \begin{figure}[t]
   \centering
