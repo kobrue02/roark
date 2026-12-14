@@ -72,12 +72,10 @@
 % ============================================================================
 \begin{abstract}
 \noindent
-\ark{}~\citep{bick2026ark} showed that \emph{not every token deserves softmax}: routing 90\% of tokens into a fixed-size recurrent state while keeping 10\% in a sparse KV cache matches full attention at a fraction of the memory.
-We audit \ark{}'s parameters and find that \emph{not every channel deserves a gate}.
-Across 400M--2B scales, \ark{}'s dense $d \times d$ output gate (\texttt{g\_proj}) consumes 8.4--8.6\% of non-embedding parameters (25.2M at 400M, 56.6M at 800M, 183.5M at 2B), yet \est{$\approx 90\%$} of its activation variance sits within heads.
-While removing output gating entirely hurts validation loss and long-context retrieval, replacing dense channel gating with a single \textbf{scalar head gate} ($64\times$--$128\times$ fewer gate parameters) preserves retrieval while freeing nearly the entire gate budget.
-We introduce \roark{} (\emph{Reduced-Ornament Ark}) in two operating points: our flagship \textbf{\roark{}}, which reinvests the freed 25M--182M parameters into 11--12\% wider SwiGLU layers at strictly fewer total parameters, lower training memory, faster training, and identical 10\% KV memory; and \roarklite{}, which simply drops them (7--8\% smaller, $+3.1\%$ faster to train, and $+5.5\%$ faster in 64K CUDA-graph decoding at \est{matched} quality).
-Trained from scratch on SlimPajama-627B matching \ark{}'s exact recipe across 400M (15B), 800M (32B), and 2B (50B), \roark{} outperforms \ark{} on validation loss, perplexity, and zero-shot accuracy (\est{$+1.1$--$+1.4$ pts}) while \est{matching or exceeding} \ark{} across SWDE, FDA, SQuAD, and RULER NIAH at identical KV retention and $20\times$ decoding speedups over full attention.
+\ark{}~\citep{bick2026ark} showed that \emph{not every token deserves softmax}; we find that \emph{not every channel deserves a gate}.
+Across 400M--2B scales, \ark{}'s dense $d \times d$ output gate (\texttt{g\_proj}) consumes 8.4--8.6\% of non-embedding parameters (25M--184M), yet replacing it with a single \textbf{scalar head gate} ($64\times$--$128\times$ smaller) preserves retrieval while freeing nearly the entire gate budget.
+We introduce \roark{}, which reinvests these parameters into 11--12\% wider SwiGLU layers at strictly fewer total parameters and identical 10\% KV memory, alongside \roarklite{}, which simply drops them for a 7--8\% smaller model that decodes $+5.5\%$ faster than \ark{} at 64K ($20.9\times$ over full attention).
+Trained from scratch on SlimPajama-627B across 400M (15B), 800M (32B), and 2B (50B) tokens, \roark{} outperforms \ark{} on validation loss, perplexity, and zero-shot accuracy while \est{matching or exceeding} \ark{} on long-context recall.
 \end{abstract}
 
 % ============================================================================
