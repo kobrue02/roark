@@ -71,7 +71,7 @@
   {Hidden State $x \in \mathbb{R}^{d}$};
 
 \node[box, minimum width=3.0cm] (qkvR) at (8.25, 3.70)
-  {QKV + Router\\[1pt]{\scriptsize LoRA or \texttt{lin\_qk\_bias}}};
+  {QKV + Router\\[1pt]{\scriptsize + QK-LoRA ($r{=}64$)}};
 
 \node[valve, minimum width=2.8cm] (gR) at (11.65, 3.70)
   {\textbf{Head Gate}\\[1pt]{\scriptsize $\mathbb{R}^{d \to H}$ (\textbf{0.39M}, $64{\times}\downarrow$)}};
@@ -86,7 +86,7 @@
   {Output Projection $W_o$ + Residual};
 
 \node[ffn, minimum width=6.3cm] (mlpR) at (9.90, -1.85)
-  {\textbf{Wider SwiGLU FFN} ($d_{\text{ff}} = 3136 / 3200$)\\[1pt]{\scriptsize \textbf{+11.4\% / +13.6\%} capacity at $\le$ params}};
+  {\textbf{Wider SwiGLU FFN} ($d_{\text{ff}} = 3136$)\\[1pt]{\scriptsize \textbf{+11.4\%} capacity at $\le$ params}};
 
 % Right arrows (zero crossings!)
 \draw[arr] (xR.south) -- ++(0, -0.25) -| (qkvR.north);

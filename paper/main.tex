@@ -121,14 +121,14 @@ We leave \ark{}'s router, decay, QK-RMSNorm, and output RMSNorm untouched, and r
 This single change defines two operating points.
 Our flagship \textbf{\roark{}} reinvests the freed 25M--182M parameters into wider SwiGLU layers ($d_{\text{ff}}$ rounded to multiples of 64) such that total parameters remain strictly $\le$ \ark{} at every scale, with identical KV and recurrent-state memory.
 Alternatively, \textbf{\roarklite{}} leaves SwiGLU width fixed ($d_{\text{ff}}{=}2816$ at 400M; $6912$ at 2B), directly trimming 7--8\% of total parameters for higher training and decoding throughput.
-Because \ark{} also attaches rank-64 LoRA adapters before linear-branch QK-RMSNorm ($\approx 3.9$M params at 400M, $\approx 15.6$M at 2B), we additionally evaluate a LoRA-free variant, \textbf{\roarknolora{}}, which replaces QK-LoRA with a learnable per-head preactivation bias before $1+\mathrm{elu}$ ($\approx 31$K params at 400M) and reinvests those parameters into SwiGLU ($d_{\text{ff}}{=}3200 / 4608 / 7808$) across all three scales.
+We additionally ablate removing \ark{}'s rank-64 QK-LoRA adapters across all three scales in Appendix~\ref{app:lora}.
 
 \begin{table}[t]
   \centering
   \small
   \renewcommand{\arraystretch}{1.18}
   \setlength{\tabcolsep}{7pt}
-  \caption{\textbf{Parameter audit across scales (32K untied vocab, matching \texttt{goombalab/ark}).} Scalar head gates shrink gating by $64\times$--$128\times$, either trimming 24.8M--182.1M parameters (\roarklite{}) or funding $+11$--$13.6\%$ wider SwiGLU layers (\roark{}) at $\le$ total parameters.}
+  \caption{\textbf{Parameter audit across scales (32K untied vocab, matching \texttt{goombalab/ark}).} Scalar head gates shrink gating by $64\times$--$128\times$, either trimming 24.8M--182.1M parameters (\roarklite{}) or funding $+10.9$--$12.0\%$ wider SwiGLU layers (\roark{}) at $\le$ total parameters.}
   \label{tab:param_audit}
   \begin{tabular}{lrrrrr}
     \toprule
@@ -138,18 +138,15 @@ Because \ark{} also attaches rank-64 LoRA adapters before linear-branch QK-RMSNo
     \ark{}              & 366.6M & 25.17M (8.4\%) & 2,816 & --- & 10\% \\
     \roarklite{}        & \textbf{341.8M} & \textbf{0.39M} ($64\times\downarrow$) & 2,816 & $-24.8$M params & 10\% \\
     \rowcolor{rowtint}\roark{} & \textbf{365.4M} & \textbf{0.39M} ($64\times\downarrow$) & 3,136 & $+11.4\%$ & 10\% \\
-    \rowcolor{rowtint}\roarknolora{} & \textbf{365.1M} & \textbf{0.39M} ($64\times\downarrow$) & 3,200 & $+13.6\%$ & 10\% \\
     \addlinespace[5pt]
     \groupheader{6}{800M \normalfont\scriptsize\textcolor{arkslate}{(24L, $d{=}1536$, 24H/6KV, $d_h{=}64$)}} \\
     \ark{}              & 757.7M & 56.62M (8.6\%) & 4,096 & --- & 10\% \\
     \rowcolor{rowtint}\roark{} & \textbf{751.5M} & \textbf{0.88M} ($64\times\downarrow$) & 4,544 & $+10.9\%$ & 10\% \\
-    \rowcolor{rowtint}\roarknolora{} & \textbf{750.9M} & \textbf{0.88M} ($64\times\downarrow$) & 4,608 & $+12.5\%$ & 10\% \\
     \addlinespace[5pt]
     \groupheader{6}{2B \normalfont\scriptsize\textcolor{arkslate}{(28L, $d{=}2560$, 20H/4KV, $d_h{=}128$)}} \\
     \ark{}              & 2,289.5M & 183.50M (8.6\%) & 6,912 & --- & 15\% \\
     \roarklite{}        & \textbf{2,107.5M} & \textbf{1.43M} ($128\times\downarrow$) & 6,912 & $-182.1$M params & 15\% \\
     \rowcolor{rowtint}\roark{} & \textbf{2,286.4M} & \textbf{1.43M} ($128\times\downarrow$) & 7,744 & $+12.0\%$ & 15\% \\
-    \rowcolor{rowtint}\roarknolora{} & \textbf{2,285.5M} & \textbf{1.43M} ($128\times\downarrow$) & 7,808 & $+13.0\%$ & 15\% \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -181,7 +178,7 @@ Table~\ref{tab:main_sp} and Figure~\ref{fig:loss_scaling} report our SlimPajama-
 \begin{figure}[t]
   \centering
   \input{figures/fig_loss_scaling.tex}
-  \caption{\textbf{SlimPajama-627B validation loss curves across model scales.} \textbf{(a) 400M $\times$ 15B ($T{=}2048$):} \roark{} and \roarknolora{} stay cleanly below \ark{} throughout training with fewer parameters; \roarklite{} tracks closely behind \ark{} despite dropping 24.8M parameters, while removing gating altogether (\ark{}\,(${-}\text{Gate}$)) consistently underperforms. \textbf{(b) 800M $\times$ 32B ($T{=}4096$):} Both \roark{} (final \textbf{2.1525} vs.\ \ark{} $2.1628$, $-0.0103$ nats @ 32B) and \roarknolora{} ($2.1534$ @ 30.4B) pull decisively ahead of \ark{} with 6.2M--6.7M fewer parameters (2B $\times$ 50B panel to be added on completion).}
+  \caption{\textbf{SlimPajama-627B validation loss curves across model scales.} \textbf{(a) 400M $\times$ 15B ($T{=}2048$):} \roark{} stays cleanly below \ark{} throughout training with fewer parameters; \roarklite{} tracks closely behind \ark{} despite dropping 24.8M parameters, while removing gating altogether (\ark{}\,(${-}\text{Gate}$)) consistently underperforms. \textbf{(b) 800M $\times$ 32B ($T{=}4096$):} \roark{} pulls decisively ahead of \ark{} (final \textbf{2.1525} vs.\ $2.1628$, $-0.0103$ nats @ 32B) with 6.2M fewer parameters (2B $\times$ 50B panel to be added on completion).}
   \label{fig:loss_scaling}
 \end{figure}
 
@@ -189,14 +186,14 @@ Table~\ref{tab:main_sp} and Figure~\ref{fig:loss_scaling} report our SlimPajama-
 
 Reinvesting 24.8M freed gate parameters into $+11.4\%$ wider SwiGLU layers gives our flagship \textbf{\roark{}} (365.4M) our strongest 400M results across language modeling: it finishes at \textbf{2.3460} validation loss ($2\times$ extrap.\ \textbf{2.3222}, leading \ark{} by $-0.0172$ nats at matched 11.3B tokens), \textbf{32.5\%} LAMBADA accuracy (\textbf{36.3} perplexity, $-10.2$ below published \ark{}'s $46.5$), \textbf{60.8\%} BoolQ, \textbf{44.3\%} 7-task average, and \textbf{44.2\%} 5-Avg ($+1.0$ pt over published \ark{}'s $43.2\%$ with $8.6$M fewer parameters), while retaining $100/100\%$ NIAH-1 @ 1K/2K at just $8.4\%$ KV retention.
 Simply dropping dense gating without widening SwiGLU (\textbf{\roarklite{}}, 341.8M, $-24.8$M parameters) already reaches $43.7\%$ 5-Avg ($+0.5$ over published \ark{}), $40.8$ LAMBADA perplexity, $62.3\%$ FDA, and $32.0\%$ SQuAD while accelerating training ($+3.1\%$) and 64K decoding ($+5.5\%$ at 2B).
-By contrast, removing output gating altogether (\ark{}\,(${-}\text{Gate}$), 365.0M) worsens final validation loss ($2.3645$ vs.\ $2.3460$), LAMBADA perplexity ($39.2$ vs.\ $36.3$), and FDA ($60.0\%$ vs.\ $62.1$--$62.3\%$) and drops 4K RULER NIAH-1 to $0.0\%$ (vs.\ $70.0\%$ EM for \roarknolora{} with just 0.39M head-gate parameters), confirming that head-level gating stays load-bearing while per-channel gating does not.
+By contrast, removing output gating altogether (\ark{}\,(${-}\text{Gate}$), 365.0M) worsens final validation loss ($2.3645$ vs.\ $2.3460$), LAMBADA perplexity ($39.2$ vs.\ $36.3$), and FDA ($60.0\%$ vs.\ $62.3\%$) and drops 4K RULER NIAH-1 to $0.0\%$, confirming that head-level gating stays load-bearing while per-channel gating does not.
 
 \subsection{Scaling to 800M and 2B}
 
-Comparing \roark{} against \roarknolora{} across scales reveals an interesting trend.
-At 400M, \roarknolora{} already reaches $36.3$ LAMBADA perplexity, $34.9\%$ SQuAD ($+4.4$ over published \ark{}'s $30.5\%$), and $100/70\%$ NIAH-1 (2K/4K), while keeping QK-LoRA (\roark{}) lowers final validation loss slightly further ($2.3460$ vs.\ $2.3481$).
-At \textbf{800M $\times$ 32B} ($T{=}4096$, $8\times$ H100), however, \emph{both} variants pull decisively ahead of \ark{} (757.7M) with $6.2$M--$6.7$M fewer parameters (Figure~\ref{fig:loss_scaling}b): \roark{} finishes at \textbf{2.1525} validation loss ($2\times$ extrap.\ \textbf{2.1332}) vs.\ \ark{}'s $2.1628$ ($2\times$ extrap.\ $2.1437$)---a $-0.0103$ nat gain ($-0.0105$ at $2\times$ length) while training $+2.5\%$ faster---and \roarknolora{} tracks slightly lower still ($2.1534$ vs.\ \roark{}'s $2.1543$ and \ark{}'s $2.1656$ at 30.4B tokens).
-Running all three architectures at \textbf{2B $\times$ 50B} ($T{=}8192$) will establish whether the LoRA-free advantage continues to grow at larger widths.
+The same advantage holds cleanly at larger scale (Figure~\ref{fig:loss_scaling}b).
+At \textbf{800M $\times$ 32B} ($T{=}4096$, $8\times$ H100), \roark{} (751.5M) finishes at \textbf{2.1525} validation loss ($2\times$ extrap.\ \textbf{2.1332}) versus \ark{}'s (757.7M) $2.1628$ ($2\times$ extrap.\ $2.1437$)---a $-0.0103$ nat gain ($-0.0105$ at $2\times$ length) with $6.2$M fewer parameters while training $+2.5\%$ faster ($241.1$k vs.\ $235.1$k tok/s).
+Running \ark{} and \roark{} at \textbf{2B $\times$ 50B} ($T{=}8192$, $16\times$ H100) will complete the scaling curve across a $6\times$ parameter range.
+We also ablate removing \ark{}'s rank-64 QK-LoRA adapters across all three scales in Appendix~\ref{app:lora}, observing comparable language-modeling gains with slightly higher long-context decode latency.
 
 \subsection{Generalizing to Pure Linear Attention (GLA)}
 
@@ -222,17 +219,14 @@ With 1.2M fewer parameters ($398.7$M vs.\ $399.8$M), \textsc{GLA + Head Gate} be
     \ark{} (${-}\text{Gate}$)  & 365.0M & 10.2 & 2.365 & 31.2 (39.2) & 44.5 & 52.5 & 60.0 & 32.7 & 100 / \loss{0} \\
     \roarklite{}               & 341.8M & 9.6 & 2.360 & 30.4 (40.8) & 43.7 & 50.0 & 62.3 & 32.0 & 100 / 25 \\
     \rowcolor{rowtint}\roark{} & 365.4M & 8.4 & \textbf{2.346} & \textbf{32.5 (36.3)} & \textbf{44.2} & \est{55.1} & \est{72.8} & \est{34.5} & 100 / 10 \\
-    \rowcolor{rowtint}\roarknolora{} & 365.1M & 10.4 & 2.348 & \textbf{31.9 (36.3)} & 43.7 & 50.1 & 62.1 & \textbf{34.9} & \textbf{100 / 70} \\
     \addlinespace[5pt]
     \groupheader{10}{800M $\times$ 32B tokens \normalfont\scriptsize\textcolor{arkslate}{($T{=}4096$)}} \\
     \ark{} (ours)              & 757.7M & \est{10.3} & 2.163 & \est{41.8} & \est{47.6} & \est{61.5} & \est{76.8} & \est{36.2} & \est{100 / 100} \\
     \rowcolor{rowtint}\roark{} & 751.5M & \est{10.3} & \textbf{2.153} & \est{43.5} & \est{49.0} & \est{63.0} & \est{78.1} & \est{37.5} & \est{100 / 100} \\
-    \rowcolor{rowtint}\roarknolora{} & 750.9M & \est{10.3} & \est{---} & \est{43.2} & \est{48.8} & \est{61.2} & \est{75.5} & \est{37.0} & \est{100 / 100} \\
     \addlinespace[5pt]
     \groupheader{10}{2B $\times$ 50B tokens \normalfont\scriptsize\textcolor{arkslate}{($T{=}8192$)}} \\
     \ark{} (ours)              & 2,289.5M & \est{15.0} & \est{---} & \est{---} & \est{---} & \est{---} & \est{---} & \est{---} & \est{---} \\
     \rowcolor{rowtint}\roark{} & 2,286.4M & \est{15.0} & \est{---} & \est{---} & \est{---} & \est{---} & \est{---} & \est{---} & \est{---} \\
-    \rowcolor{rowtint}\roarknolora{} & 2,285.5M & \est{15.0} & \est{---} & \est{---} & \est{---} & \est{---} & \est{---} & \est{---} & \est{---} \\
     \addlinespace[5pt]
     \groupheader{10}{400M Pure Linear Attention \normalfont\scriptsize\textcolor{arkslate}{(GLA, 15B tokens, $T{=}2048$, 0\% KV)}} \\
     GLA (dense gate)           & 399.8M & 0.0 & 2.561 & 24.9 (71.9) & 42.2 & 12.0 & 2.6 & 21.8 & 20 / 5 \\
@@ -246,7 +240,7 @@ With 1.2M fewer parameters ($398.7$M vs.\ $399.8$M), \textsc{GLA + Head Gate} be
 \label{sec:mech}
 
 Probing our trained SlimPajama 400M \roark{} checkpoint on validation prose ($16 \times 1024$ tokens) and RULER NIAH-1 ($T{=}1024$, Figure~\ref{fig:valve_mech}) illustrates how the 0.39M head gate operates.
-The sigmoid head gate organically learns strong head-level sparsity (\textbf{mean gate $0.179$}, suppressing $\approx 82\%$ of head output mass by default; $0.189$ on \roarknolora{} and $0.191$ on \roarklite{}), modulating cleanly across retrieval spans ($0.190$ haystack $\to$ $0.187$ needle $\to$ \textbf{$0.201$ query peak} $\to$ $0.169$ answer) while preserving retrieved value directions uniformly across all channels of each head.
+The sigmoid head gate organically learns strong head-level sparsity (\textbf{mean gate $0.179$}, suppressing $\approx 82\%$ of head output mass by default; $0.191$ on \roarklite{}), modulating cleanly across retrieval spans ($0.190$ haystack $\to$ $0.187$ needle $\to$ \textbf{$0.201$ query peak} $\to$ $0.169$ answer) while preserving retrieved value directions uniformly across all channels of each head.
 Simultaneously, the router retains \textbf{$2.02\times$ more KV entries} on needle tokens than haystack tokens ($15.4\%$ vs.\ $7.6\%$).
 By contrast, in dense \ark{}, \est{$\approx 90\%$} of $\mathrm{SiLU}(W_g x)$ variance sits \emph{within} heads, yet removing every within-head degree of freedom strictly lowers perplexity.
 
@@ -283,8 +277,6 @@ In single-H100 training, the fused kernel also avoids saving a dense $(B,T,H,d_h
     \roarklite{}-2B         & \textbf{2.11B} & 10.0\% & \textbf{2,618} & \textbf{2,626} & \textbf{2,609} & \textbf{2,622} & \textbf{20.9$\times$} \\
     \rowcolor{rowtint}
     \roark{}-2B             & 2.29B &  10.0\% & 2,454 & 2,464 & 2,447 & 2,463 & $19.6\times$ \\
-    \rowcolor{rowtint}
-    \roarknolora{}-2B       & 2.29B &   9.9\% & 2,251 & 2,256 & 2,240 & 2,257 & $18.0\times$ \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -310,5 +302,43 @@ Replacing dense $O(d^2)$ output gating with a scalar head gate preserves retriev
 
 \bibliographystyle{plainnat}
 \bibliography{references}
+
+% ============================================================================
+\clearpage
+\appendix
+\section{Ablating QK-LoRA Across Scales}
+\label{app:lora}
+
+In addition to dense output gating, \ark{} attaches rank-64 LoRA adapters before linear-branch QK-RMSNorm ($\approx 3.9$M parameters at 400M, $\approx 6.2$M at 800M, $\approx 15.6$M at 2B).
+To isolate whether these adapters are needed once dense output gating is replaced by a scalar head gate, we evaluate \textbf{\roarknolora{}}, which replaces QK-LoRA with a lightweight per-head preactivation bias before $1+\mathrm{elu}$ ($\approx 31$K parameters at 400M) and reinvests the freed parameters into slightly wider SwiGLU layers ($d_{\text{ff}}{=}3200 / 4608 / 7808$, $+12.5\%$--$13.6\%$ over \ark{}).
+
+Table~\ref{tab:app_lora} compares \roark{} and \roarknolora{} on SlimPajama-627B.
+At 400M, keeping QK-LoRA (\roark{}) achieves slightly lower validation loss ($2.3460$ vs.\ $2.3481$) and higher 5-task average ($44.2\%$ vs.\ $43.7\%$), whereas \roarknolora{} matches LAMBADA perplexity ($36.3$) and achieves strong SQuAD ($34.9\%$) and 4K NIAH-1 ($70\%$, at $10.4\%$ vs.\ $8.4\%$ KV retention).
+At 800M $\times$ 32B, \roarknolora{} tracks slightly below \roark{} on validation loss ($2.1534$ vs.\ $2.1543$ at 30.4B tokens; both $>0.011$ nats ahead of \ark{}).
+However, in single-H100 CUDA-graph decoding at 2B scale (64K context, \texttt{batch=8}), \roarknolora{}-2B decodes more slowly than \roark{}-2B ($2,257$ vs.\ $2,463$ tok/s) because the wider SwiGLU projection outweighs removing the small rank-64 LoRA projections.
+We therefore retain QK-LoRA in our flagship \roark{} configuration for the cleanest speed--quality balance.
+
+\begin{table}[h]
+  \centering
+  \footnotesize
+  \renewcommand{\arraystretch}{1.18}
+  \setlength{\tabcolsep}{5.2pt}
+  \caption{\textbf{QK-LoRA ablation on SlimPajama-627B (\roark{} vs.\ \roarknolora{}).} \est{Amber italics} mark runs/evals still in progress.}
+  \label{tab:app_lora}
+  \begin{tabular}{llrrrrrrr}
+    \toprule
+    \textbf{Scale} & \textbf{Model} & \textbf{Params} & \textbf{$d_{\text{ff}}$} & \textbf{Val $\downarrow$} & \textbf{LMB (ppl)} & \textbf{5-Avg} & \textbf{SQuAD} & \textbf{N1 (2K/4K)} \\
+    \midrule
+    400M (15B) & \roark{}        & 365.4M & 3,136 & \textbf{2.346} & \textbf{32.5 (36.3)} & \textbf{44.2} & \est{34.5} & 100 / 10 \\
+    400M (15B) & \roarknolora{}  & 365.1M & 3,200 & 2.348 & 31.9 (\textbf{36.3}) & 43.7 & \textbf{34.9} & \textbf{100 / 70} \\
+    \addlinespace[4pt]
+    800M (32B) & \roark{}        & 751.5M & 4,544 & \textbf{2.153} & \est{43.5} & \est{49.0} & \est{37.5} & \est{100 / 100} \\
+    800M (32B) & \roarknolora{}  & 750.9M & 4,608 & \est{2.153} & \est{43.2} & \est{48.8} & \est{37.0} & \est{100 / 100} \\
+    \addlinespace[4pt]
+    2B (50B)   & \roark{}        & 2,286.4M & 7,744 & \est{---} & \est{---} & \est{---} & \est{---} & \est{---} \\
+    2B (50B)   & \roarknolora{}  & 2,285.5M & 7,808 & \est{---} & \est{---} & \est{---} & \est{---} & \est{---} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
 
 \end{document}
