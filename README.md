@@ -1,6 +1,6 @@
 # RoArk: Not Every Channel Deserves a Gate
 
-Code, Hopper Triton kernels, scaling scripts, benchmarks, and LaTeX paper draft for **RoArk** (*Reduced-Ornament Ark*), which replaces dense $O(d^2)$ per-channel output gating (`g_proj`) in selective-retention hybrids ([Ark](https://github.com/goombalab/ark)) and linear attention (GLA) with an $O(d \cdot H)$ **scalar head valve**.
+Code, Hopper Triton kernels, scaling scripts, benchmarks, and LaTeX paper draft for **RoArk** (*Reduced-Ornament Ark*), which replaces dense $O(d^2)$ per-channel output gating (`g_proj`) in selective-retention hybrids ([Ark](https://github.com/goombalab/ark)) and linear attention (GLA) with an $O(d \cdot H)$ **scalar head gate**.
 
 ## Core Idea
 
@@ -12,7 +12,7 @@ Replacing `g_proj` with a single learned scalar gate per head (`64×–128×` fe
 - **`RoArk-Lite`** — keeps SwiGLU width fixed, cutting `24.8M` (400M) to `182.1M` (2B) parameters for maximum speed.
 
 <p align="center">
-  <img src="assets/architecture.png" alt="RoArk scalar head valve architecture vs Ark" width="96%">
+  <img src="assets/architecture.png" alt="RoArk scalar head gate architecture vs Ark" width="96%">
 </p>
 
 ## Key Results (SlimPajama-627B)
@@ -45,7 +45,7 @@ Replacing `g_proj` with a single learned scalar gate per head (`64×–128×` fe
 | **RoArk-Lite** | **341.8M** | 2.3603 | 30.4 (40.8) | 43.7 | **72.8k tok/s** (`+3.2%`) |
 | Ark (−Gate) | 365.0M | 2.3645 | 31.2 (39.2) | 44.5 | 66.8k tok/s |
 | GLA (0% KV) | 399.8M | 2.5608 | 24.9 (71.9) | 42.2 | 91.0k tok/s |
-| **GLA + Valve** (0% KV) | **398.7M** | **2.5500** | 23.9 (74.8) | **42.4** | 85.8k tok/s |
+| **GLA + Head Gate** (0% KV) | **398.7M** | **2.5500** | 23.9 (74.8) | **42.4** | 85.8k tok/s |
 
 *(800M × 32B SlimPajama runs are currently nearing completion, with `RoArk` leading `Ark` by `−0.0115` nats at 29.4B tokens while training `+2.5%` faster; 2B × 50B runs are queued next.)*
 
@@ -60,14 +60,14 @@ roark/
 │   └── figures/                    # fig_arch, fig_param_scaling, fig_loss_scaling, fig_decode_scaling, fig_valve_mech
 ├── patches/                        # Minimal diff & patch scripts on top of goombalab/ark
 │   ├── roark_fla.patch             # Exact git diff vs. goombalab/ark@7b07cdf (9 files, +327/-9)
-│   ├── patch_ark_fla.py            # Adds scalar head valve & lin_qk_bias options to Ark
+│   ├── patch_ark_fla.py            # Adds scalar head gate & lin_qk_bias options to Ark
 │   ├── patch_fuse_headwise_valve.py# Packs g_head_proj into input_proj + fused Triton fwd/bwd/decode
-│   └── patch_gla_fla.py            # Adds scalar head valve support to GLA
+│   └── patch_gla_fla.py            # Adds scalar head gate support to GLA
 ├── scripts/                        # Training, evaluation, analysis, benchmarking, asset rendering
 │   ├── prepare_dataset.py          # Streaming SlimPajama-627B uint16 pre-tokenizer
 │   ├── train_ark_ddp.py            # DDP / FSDP2 trainer with ChunkedPrefetchLoader
 │   ├── eval_ark_harness.py         # lm-eval + Based (SWDE/FDA/SQuAD) + RULER NIAH-1/2/3
-│   ├── analyze_valve.py            # Dense gate variance decomposition & scalar valve probe
+│   ├── analyze_valve.py            # Dense gate variance decomposition & head gate probe
 │   ├── bench_decode.py             # H100 4K-64K CUDA-graph decode & training benchmark
 │   ├── render_assets.sh            # Regenerate assets/*.png from paper/figures/*.tex
 │   └── export_ckpt_to_hf.py / bench_speed.py / compare_evals.py
@@ -114,7 +114,7 @@ torchrun --standalone --nproc_per_node=4 scripts/train_ark_ddp.py \
   --run-name roark400m_sp \
   --tokens 15000000000 --seq-len 2048 --untied-embeddings
 
-# Export, evaluate (lm-eval + Based + RULER NIAH), and probe the scalar valve
+# Export, evaluate (lm-eval + Based + RULER NIAH), and probe the head gate
 python scripts/export_ckpt_to_hf.py --run-dir runs_400m_sp/roark400m_sp/seed0 --dtype bfloat16
 python scripts/eval_ark_harness.py --hf-dir runs_400m_sp/roark400m_sp/seed0/hf --include-recall
 python scripts/analyze_valve.py --hf-dir runs_400m_sp/roark400m_sp/seed0/hf
