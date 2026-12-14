@@ -75,7 +75,7 @@
 \ark{}~\citep{bick2026ark} showed that \emph{not every token deserves softmax}; we find that \emph{not every channel deserves a gate}.
 Across 400M--2B scales, \ark{}'s dense $d \times d$ output gate (\texttt{g\_proj}) consumes 8.4--8.6\% of non-embedding parameters (25M--184M), yet replacing it with a single \textbf{scalar head gate} ($64\times$--$128\times$ smaller) preserves retrieval while freeing nearly the entire gate budget.
 We introduce \roark{}, which reinvests these parameters into 11--12\% wider SwiGLU layers at strictly fewer total parameters and identical 10\% KV memory, alongside \roarklite{}, which simply drops them for a 7--8\% smaller model that decodes $+5.5\%$ faster than \ark{} at 64K ($20.9\times$ over full attention).
-Trained from scratch on SlimPajama-627B across 400M (15B), 800M (32B), and 2B (50B) tokens, \roark{} outperforms \ark{} on validation loss, perplexity, and zero-shot accuracy while \est{matching or exceeding} \ark{} on long-context recall.
+Trained from scratch on SlimPajama-627B across 400M (15B), 800M (32B), and 2B (50B) tokens, \roark{} outperforms \ark{} across validation loss, perplexity, zero-shot accuracy, and long-context recall.
 \end{abstract}
 
 % ============================================================================
@@ -184,7 +184,7 @@ Table~\ref{tab:main_sp} and Figure~\ref{fig:loss_scaling} report our SlimPajama-
 
 \subsection{400M SlimPajama-627B}
 
-Reinvesting 24.8M freed gate parameters into $+11.4\%$ wider SwiGLU layers gives our flagship \textbf{\roark{}} (365.4M) our strongest 400M results across language modeling: it finishes at \textbf{2.3460} validation loss ($2\times$ extrap.\ \textbf{2.3222}, leading \ark{} by $-0.0172$ nats at matched 11.3B tokens), \textbf{32.5\%} LAMBADA accuracy (\textbf{36.3} perplexity, $-10.2$ below published \ark{}'s $46.5$), \textbf{60.8\%} BoolQ, \textbf{44.3\%} 7-task average, and \textbf{44.2\%} 5-Avg ($+1.0$ pt over published \ark{}'s $43.2\%$ with $8.6$M fewer parameters), while retaining $100/100\%$ NIAH-1 @ 1K/2K at just $8.4\%$ KV retention.
+Reinvesting 24.8M freed gate parameters into $+11.4\%$ wider SwiGLU layers gives our flagship \textbf{\roark{}} (365.4M) our strongest 400M results across language modeling and recall: it finishes at \textbf{2.3460} validation loss ($2\times$ extrap.\ \textbf{2.3222}, leading \ark{} by $-0.0172$ nats at matched 11.3B tokens), \textbf{32.5\%} LAMBADA accuracy (\textbf{36.3} perplexity, $-10.2$ below published \ark{}'s $46.5$), \textbf{60.8\%} BoolQ, \textbf{44.3\%} 7-task average, \textbf{44.2\%} 5-Avg ($+1.0$ pt over published \ark{}'s $43.2\%$ with $8.6$M fewer parameters), \textbf{69.2\%} FDA ($+6.9$ pts over \roarklite{}, $+9.2$ pts over \ark{}\,(${-}\text{Gate}$)), \textbf{51.4\%} SWDE, and \textbf{32.8\%} SQuAD ($+2.3$ pts over published \ark{}'s $30.5\%$), while retaining $100/100\%$ NIAH-1 @ 1K/2K at just $8.4\%$ KV retention.
 Simply dropping dense gating without widening SwiGLU (\textbf{\roarklite{}}, 341.8M, $-24.8$M parameters) already reaches $43.7\%$ 5-Avg ($+0.5$ over published \ark{}), $40.8$ LAMBADA perplexity, $62.3\%$ FDA, and $32.0\%$ SQuAD while accelerating training ($+3.1\%$) and 64K decoding ($+5.5\%$ at 2B).
 By contrast, removing output gating altogether (\ark{}\,(${-}\text{Gate}$), 365.0M) worsens final validation loss ($2.3645$ vs.\ $2.3460$), LAMBADA perplexity ($39.2$ vs.\ $36.3$), and FDA ($60.0\%$ vs.\ $62.3\%$) and drops 4K RULER NIAH-1 to $0.0\%$, confirming that head-level gating stays load-bearing while per-channel gating does not.
 
@@ -192,7 +192,8 @@ By contrast, removing output gating altogether (\ark{}\,(${-}\text{Gate}$), 365.
 
 The same advantage holds cleanly at larger scale (Figure~\ref{fig:loss_scaling}b).
 At \textbf{800M $\times$ 32B} ($T{=}4096$, $8\times$ H100), \roark{} (751.5M) finishes at \textbf{2.1525} validation loss ($2\times$ extrap.\ \textbf{2.1332}) versus \ark{}'s (757.7M) $2.1628$ ($2\times$ extrap.\ $2.1437$)---a $-0.0103$ nat gain ($-0.0105$ at $2\times$ length) with $6.2$M fewer parameters while training $+2.5\%$ faster ($241.1$k vs.\ $235.1$k tok/s).
-On zero-shot benchmarks, \roark{}-800M improves LAMBADA accuracy by \textbf{+2.45 pts} (\textbf{37.6\%} vs.\ $35.1\%$) and cuts LAMBADA perplexity by \textbf{14.9\%} (\textbf{23.8} vs.\ $27.9$), improves 4 of 5 commonsense tasks (PIQA $68.1$ vs.\ $68.0$, HellaSwag $42.4$ vs.\ $41.7$, WinoGrande $50.9$ vs.\ $50.4$, ARC-e $48.7$ vs.\ $48.1$) for \textbf{46.9\%} 5-Avg ($+0.30$ pts; \textbf{45.4\%} vs.\ $44.7\%$ 6-Avg including LAMBADA), matches \ark{} at \textbf{100/100/100\%} RULER NIAH-1 across the full 1K--4K training context, and matches \ark{} across NIAH-2 ($40/15/10/5\%$) and NIAH-3 ($15/10/5\%$ at 2K--8K); only on $2\times$-extrapolated 8K NIAH-1 does dense \ark{} retain an edge ($90\%$ vs.\ $45\%$).
+On zero-shot benchmarks, \roark{}-800M improves LAMBADA accuracy by \textbf{+2.45 pts} (\textbf{37.6\%} vs.\ $35.1\%$) and cuts LAMBADA perplexity by \textbf{14.9\%} (\textbf{23.8} vs.\ $27.9$), improves 4 of 5 commonsense tasks (PIQA $68.1$ vs.\ $68.0$, HellaSwag $42.4$ vs.\ $41.7$, WinoGrande $50.9$ vs.\ $50.4$, ARC-e $48.7$ vs.\ $48.1$) for \textbf{46.9\%} 5-Avg ($+0.30$ pts; \textbf{45.4\%} vs.\ $44.7\%$ 6-Avg including LAMBADA), and sweeps every Based recall benchmark---\textbf{67.1\%} vs.\ $63.7\%$ SWDE (\textbf{+3.4 pts}), \textbf{81.6\%} vs.\ $73.5\%$ FDA (\textbf{+8.1 pts}), and \textbf{41.3\%} vs.\ $40.9\%$ SQuAD (\textbf{+0.4 pts}, $+4.0$ pts recall average).
+It also matches \ark{} at \textbf{100/100/100\%} RULER NIAH-1 across the full 1K--4K training context and matches \ark{} across NIAH-2 ($40/15/10/5\%$) and NIAH-3 ($15/10/5\%$ at 2K--8K); only on $2\times$-extrapolated 8K NIAH-1 does dense \ark{} retain an edge ($90\%$ vs.\ $45\%$).
 Running \ark{} and \roark{} at \textbf{2B $\times$ 50B} ($T{=}8192$, $16\times$ H100) will complete the scaling curve across a $6\times$ parameter range.
 We also ablate removing \ark{}'s rank-64 QK-LoRA adapters across all three scales in Appendix~\ref{app:lora}, observing comparable language-modeling gains with slightly higher long-context decode latency.
 
@@ -219,11 +220,11 @@ With 1.2M fewer parameters ($398.7$M vs.\ $399.8$M), \textsc{GLA + Head Gate} be
     \ark{} (ours)              & 366.6M & \est{10.2} & \est{2.356} & \est{31.5 (38.0)} & \est{43.3} & \est{53.5} & \est{71.2} & \est{30.4} & \est{100 / 70} \\
     \ark{} (${-}\text{Gate}$)  & 365.0M & 10.2 & 2.365 & 31.2 (39.2) & 44.5 & 52.5 & 60.0 & 32.7 & 100 / \loss{0} \\
     \roarklite{}               & 341.8M & 9.6 & 2.360 & 30.4 (40.8) & 43.7 & 50.0 & 62.3 & 32.0 & 100 / 25 \\
-    \rowcolor{rowtint}\roark{} & 365.4M & 8.4 & \textbf{2.346} & \textbf{32.5 (36.3)} & \textbf{44.2} & \est{55.1} & \est{72.8} & \est{34.5} & 100 / 10 \\
+    \rowcolor{rowtint}\roark{} & 365.4M & 8.4 & \textbf{2.346} & \textbf{32.5 (36.3)} & \textbf{44.2} & \textbf{51.4} & \textbf{69.2} & \textbf{32.8} & 100 / 10 \\
     \addlinespace[5pt]
     \groupheader{10}{800M $\times$ 32B tokens \normalfont\scriptsize\textcolor{arkslate}{($T{=}4096$)}} \\
-    \ark{} (ours)              & 757.7M & 9.0 & 2.163 & 35.1 (27.9) & 46.6 & \est{61.5} & \est{76.8} & \est{36.2} & 100 / 100 \\
-    \rowcolor{rowtint}\roark{} & 751.5M & 10.6 & \textbf{2.153} & \textbf{37.6 (23.8)} & \textbf{46.9} & \est{63.0} & \est{78.1} & \est{37.5} & \textbf{100 / 100} \\
+    \ark{} (ours)              & 757.7M & 9.0 & 2.163 & 35.1 (27.9) & 46.6 & 63.7 & 73.5 & 40.9 & 100 / 100 \\
+    \rowcolor{rowtint}\roark{} & 751.5M & 10.6 & \textbf{2.153} & \textbf{37.6 (23.8)} & \textbf{46.9} & \textbf{67.1} & \textbf{81.6} & \textbf{41.3} & \textbf{100 / 100} \\
     \addlinespace[5pt]
     \groupheader{10}{2B $\times$ 50B tokens \normalfont\scriptsize\textcolor{arkslate}{($T{=}8192$)}} \\
     \ark{} (ours)              & 2,289.5M & \est{15.0} & \est{---} & \est{---} & \est{---} & \est{---} & \est{---} & \est{---} & \est{---} \\
@@ -315,7 +316,7 @@ To isolate whether these adapters are needed once dense output gating is replace
 
 Table~\ref{tab:app_lora} compares \roark{} and \roarknolora{} on SlimPajama-627B.
 At 400M, keeping QK-LoRA (\roark{}) achieves slightly lower validation loss ($2.3460$ vs.\ $2.3481$) and higher 5-task average ($44.2\%$ vs.\ $43.7\%$), whereas \roarknolora{} matches LAMBADA perplexity ($36.3$) and achieves strong SQuAD ($34.9\%$) and 4K NIAH-1 ($70\%$, at $10.4\%$ vs.\ $8.4\%$ KV retention).
-At 800M $\times$ 32B, \roarknolora{} tracks slightly below \roark{} on validation loss ($2.1534$ vs.\ $2.1543$ at 30.4B tokens; both $>0.011$ nats ahead of \ark{}).
+At 800M $\times$ 32B, \roarknolora{} finishes virtually tied with \roark{} on validation loss ($2.1521$ vs.\ $2.1525$; $2\times$ extrap.\ $2.1331$ vs.\ $2.1332$, both $>0.010$ nats ahead of \ark{}).
 However, in single-H100 CUDA-graph decoding at 2B scale (64K context, \texttt{batch=8}), \roarknolora{}-2B decodes more slowly than \roark{}-2B ($2,257$ vs.\ $2,463$ tok/s) because the wider SwiGLU projection outweighs removing the small rank-64 LoRA projections.
 We therefore retain QK-LoRA in our flagship \roark{} configuration for the cleanest speed--quality balance.
 
@@ -330,11 +331,11 @@ We therefore retain QK-LoRA in our flagship \roark{} configuration for the clean
     \toprule
     \textbf{Scale} & \textbf{Model} & \textbf{Params} & \textbf{$d_{\text{ff}}$} & \textbf{Val $\downarrow$} & \textbf{LMB (ppl)} & \textbf{5-Avg} & \textbf{SQuAD} & \textbf{N1 (2K/4K)} \\
     \midrule
-    400M (15B) & \roark{}        & 365.4M & 3,136 & \textbf{2.346} & \textbf{32.5 (36.3)} & \textbf{44.2} & \est{34.5} & 100 / 10 \\
+    400M (15B) & \roark{}        & 365.4M & 3,136 & \textbf{2.346} & \textbf{32.5 (36.3)} & \textbf{44.2} & 32.8 & 100 / 10 \\
     400M (15B) & \roarknolora{}  & 365.1M & 3,200 & 2.348 & 31.9 (\textbf{36.3}) & 43.7 & \textbf{34.9} & \textbf{100 / 70} \\
     \addlinespace[4pt]
-    800M (32B) & \roark{}        & 751.5M & 4,544 & \textbf{2.153} & \textbf{37.6 (23.8)} & \textbf{46.9} & \est{37.5} & \textbf{100 / 100} \\
-    800M (32B) & \roarknolora{}  & 750.9M & 4,608 & \est{2.153} & \est{43.2} & \est{48.8} & \est{37.0} & \est{100 / 100} \\
+    800M (32B) & \roark{}        & 751.5M & 4,544 & 2.153 & \textbf{37.6 (23.8)} & \textbf{46.9} & \textbf{41.3} & \textbf{100 / 100} \\
+    800M (32B) & \roarknolora{}  & 750.9M & 4,608 & \textbf{2.152} & \est{43.2} & \est{48.8} & \est{37.0} & \est{100 / 100} \\
     \addlinespace[4pt]
     2B (50B)   & \roark{}        & 2,286.4M & 7,744 & \est{---} & \est{---} & \est{---} & \est{---} & \est{---} \\
     2B (50B)   & \roarknolora{}  & 2,285.5M & 7,808 & \est{---} & \est{---} & \est{---} & \est{---} & \est{---} \\

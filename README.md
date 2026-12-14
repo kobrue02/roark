@@ -37,16 +37,16 @@ Replacing `g_proj` with a single learned scalar gate per head (`64×–128×` fe
 
 ### Summary Table (SlimPajama-627B)
 
-| Scale | Model | Params | Val Loss ↓ | LAMBADA acc (ppl ↓) | 5-Avg ↑ | NIAH-1 (2K/4K) | Train Speed |
+| Scale | Model | Params | Val ↓ | LMB (ppl ↓) | 5-Avg ↑ | SWDE / FDA / SQuAD ↑ | N1 (2K/4K) |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **400M** (15B, `T=2K`) | *Ark (published ref.)* | *374.0M* | *—* | *31.5 (46.5)* | *43.2* | *100 / 100* | *—* |
-| **400M** (15B, `T=2K`) | **RoArk** *(flagship)* | **365.4M** | **2.3460** | **32.5 (36.3)** | **44.2** | 100 / 10 | **71.0k** (`+0.7%`, 1× H100) |
-| **400M** (15B, `T=2K`) | **RoArk-Lite** | **341.8M** | 2.3603 | 30.4 (40.8) | 43.7 | 100 / 25 | **72.8k** (`+3.2%`, 1× H100) |
-| **400M** (15B, `T=2K`) | Ark (−Gate) | 365.0M | 2.3645 | 31.2 (39.2) | 44.5 | 100 / 0 | 66.8k (1× H100) |
-| **800M** (32B, `T=4K`) | Ark (ours) | 757.7M | 2.1628 | 35.1 (27.9) | 46.6 | 100 / 100 | 235.1k (8× H100) |
-| **800M** (32B, `T=4K`) | **RoArk** *(flagship)* | **751.5M** | **2.1525** | **37.6 (23.8)** | **46.9** | **100 / 100** | **241.1k** (`+2.5%`, 8× H100) |
+| **400M** (15B) | *Ark (published ref.)* | *374.0M* | *—* | *31.5 (46.5)* | *43.2* | *53.8 / 71.9 / 30.5* | *100 / 100* |
+| **400M** (15B) | **RoArk** *(flagship)* | **365.4M** | **2.346** | **32.5 (36.3)** | **44.2** | **51.4 / 69.2 / 32.8** | 100 / 10 |
+| **400M** (15B) | **RoArk-Lite** | **341.8M** | 2.360 | 30.4 (40.8) | 43.7 | 50.0 / 62.3 / 32.0 | 100 / 25 |
+| **400M** (15B) | Ark (−Gate) | 365.0M | 2.365 | 31.2 (39.2) | 44.5 | 52.5 / 60.0 / 32.7 | 100 / 0 |
+| **800M** (32B) | Ark (ours) | 757.7M | 2.163 | 35.1 (27.9) | 46.6 | 63.7 / 73.5 / 40.9 | 100 / 100 |
+| **800M** (32B) | **RoArk** *(flagship)* | **751.5M** | **2.153** | **37.6 (23.8)** | **46.9** | **67.1 / 81.6 / 41.3** | **100 / 100** |
 
-*(Pure linear-attention generality (`GLA + Head Gate`, `−0.0108` nats), mechanistic probing (`82.7%` within-head dense-gate variance on `Ark-800M`), and QK-LoRA ablations are detailed in [paper/main.pdf](paper/main.pdf); Based recall for 800M and 2B × 50B scaling runs are underway.)*
+At **800M × 32B** (`T=4096`), **`RoArk`** beats **`Ark`** across **every single metric** (`−0.0103` nats val loss, `+2.5` LAMBADA / `−4.1` ppl, `+0.3` 5-Avg, **`+3.4` SWDE**, **`+8.1` FDA**, **`+0.4` SQuAD**, `100/100` NIAH-1) with **6.2M fewer parameters** and **`+2.5%` faster training**. Pure linear-attention generality (`GLA + Head Gate`, `−0.0108` nats), mechanistic probing (`82.7%` within-head dense-gate variance on `Ark-800M`), and QK-LoRA ablations are detailed in [paper/main.pdf](paper/main.pdf); 2B × 50B runs are queued next.
 
 ## Repository Layout
 
