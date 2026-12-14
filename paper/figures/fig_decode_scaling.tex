@@ -15,24 +15,25 @@
   scaled x ticks=false,
   scaled y ticks=false,
   grid=major,
-  grid style={dashed, gray!22},
+  grid style={dashed, gray!18, line width=0.35pt},
   legend style={
     at={(0.98, 0.44)},
     anchor=east,
     font=\tiny,
-    draw=gray!35,
+    draw=gray!30,
+    line width=0.35pt,
     fill=white,
     fill opacity=0.95,
     row sep=0.2pt,
-    inner sep=2pt,
+    inner sep=2.2pt,
     cells={anchor=west},
   },
   tick label style={font=\footnotesize},
   label style={font=\small},
   title={\small (a) H100 2B Decode (CUDA Graphs, $B{=}8$, 10\% KV)},
-  every axis plot/.append style={line width=1.1pt, mark=none},
+  every axis plot/.append style={line width=0.72pt, mark=none},
 ]
-\addplot[color=roarkteal, line width=1.3pt] coordinates {
+\addplot[color=roarkteal, line width=0.92pt] coordinates {
   (4096, 2617.7) (16384, 2626.1) (32768, 2608.9) (65536, 2622.1)
 };
 \addlegendentry{\textbf{RoArk-Lite-2B} (2.11B, 20.9$\times$)}
@@ -42,7 +43,7 @@
 };
 \addlegendentry{Ark-2B (2.29B, 19.8$\times$)}
 
-\addplot[color=roarknavy, line width=1.2pt] coordinates {
+\addplot[color=roarknavy, line width=0.85pt] coordinates {
   (4096, 2454.2) (16384, 2463.5) (32768, 2447.2) (65536, 2462.9)
 };
 \addlegendentry{\textbf{RoArk-2B} (2.29B, 19.6$\times$)}

@@ -1,19 +1,31 @@
 \documentclass[10pt,letterpaper]{article}
 
 % ---- Layout & Typography ----
-\usepackage[margin=1in]{geometry}
+\usepackage[margin=1.08in]{geometry}
+\usepackage{amsmath}
+\usepackage{newpxtext,newpxmath}
+\usepackage[scaled=0.88]{inconsolata}
 \usepackage{microtype}
-\usepackage{amsmath,amssymb,amsfonts}
-\usepackage{booktabs,multirow,array,colortbl}
+\usepackage{titlesec}
+\usepackage{booktabs,array,colortbl}
 \usepackage{caption}
 \usepackage[authoryear,round]{natbib}
 \usepackage{xcolor}
 \usepackage[colorlinks=true,linkcolor=roarknavy,citecolor=roarkteal!85!black,urlcolor=roarknavy]{hyperref}
 
+\linespread{1.07}
+
 % ---- Vector Graphics (TikZ / PGFPlots) ----
 \usepackage{tikz}
 \usepackage{pgfplots}
-\pgfplotsset{compat=1.18}
+\pgfplotsset{
+  compat=1.18,
+  every axis/.append style={
+    axis line style={gray!55, line width=0.45pt},
+    tick style={gray!55, line width=0.4pt},
+    major grid style={dashed, gray!18, line width=0.35pt},
+  },
+}
 \usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc}
 
 % ---- Palette ----
@@ -22,7 +34,14 @@
 \definecolor{roarkteal}{HTML}{2A9D8F}
 \definecolor{roarkamber}{HTML}{D97706}
 \definecolor{arkslate}{HTML}{5C677D}
-\definecolor{rowtint}{HTML}{F2F5F9}
+\definecolor{rowtint}{HTML}{F4F7FA}
+
+% ---- Section & Caption Styling ----
+\titleformat{\section}{\large\bfseries\color{roarknavy}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalsize\bfseries\color{roarknavy!85!black}}{\thesubsection}{0.55em}{}
+\titlespacing*{\section}{0pt}{1.5em plus 0.3em minus 0.2em}{0.55em}
+\titlespacing*{\subsection}{0pt}{1.1em plus 0.2em minus 0.15em}{0.35em}
+\captionsetup{font=small, labelfont={bf,color=roarknavy}, skip=6pt}
 
 % ---- Macros ----
 \newcommand{\roark}{\textsc{RoArk}}
@@ -33,20 +52,19 @@
 \newcommand{\loss}[1]{\textcolor{roarkred}{\textbf{#1}}}
 % Projected / awaiting-run placeholders: grep "\est{" must return 0 before submission!
 \newcommand{\est}[1]{\textcolor{roarkamber!85!black}{\textit{#1}}}
+\newcommand{\groupheader}[2]{\multicolumn{#1}{l}{\vspace{1pt}\footnotesize\bfseries\color{roarknavy}#2}}
 
-\captionsetup{font=small, labelfont=bf}
-
-\title{\vspace{-1.2em}\rule{\linewidth}{1.2pt}\\[0.55em]
-\textbf{\Large Not Every Channel Deserves a Gate}\\[0.35em]
-\rule{\linewidth}{0.6pt}}
+\title{\vspace{-1.4em}\textcolor{roarknavy}{\rule{\linewidth}{1.1pt}}\\[0.65em]
+{\LARGE\bfseries Not Every Channel Deserves a Gate}\\[0.45em]
+\textcolor{gray!50}{\rule{\linewidth}{0.5pt}}}
 
 \author{
   Konrad Br{\"u}ggemann \\
   \small University of Montr{\'e}al \\
-  \small\texttt{konrad.bruggemann@umontreal.ca} \\[0.4em]
-  \footnotesize\texttt{working draft} \textbullet{} \est{amber italics = projected placeholders awaiting SlimPajama runs}
+  \small\texttt{konrad.bruggemann@umontreal.ca} \\[0.45em]
+  \footnotesize\textcolor{arkslate}{working draft \textbullet{}} \est{amber italics = projected placeholders awaiting SlimPajama runs}
 }
-\date{\small \today}
+\date{\small\textcolor{arkslate}{\today}}
 
 \begin{document}
 \maketitle
@@ -109,33 +127,33 @@ Because \ark{} also attaches rank-64 LoRA adapters before linear-branch QK-RMSNo
 
 \begin{table}[t]
   \centering
-  \footnotesize
-  \setlength{\tabcolsep}{3.5pt}
-  \caption{\textbf{Parameter audit across scales (32K untied vocab, matching \texttt{goombalab/ark}).} Scalar head gates shrink gating by $64\times$--$128\times$ and either trim 24.8M--182.1M params (\roarklite{}) or fund $+11$--$13.6\%$ wider SwiGLU layers (\roark{}) at $\le$ total parameters.}
+  \small
+  \renewcommand{\arraystretch}{1.18}
+  \setlength{\tabcolsep}{7pt}
+  \caption{\textbf{Parameter audit across scales (32K untied vocab, matching \texttt{goombalab/ark}).} Scalar head gates shrink gating by $64\times$--$128\times$, either trimming 24.8M--182.1M parameters (\roarklite{}) or funding $+11$--$13.6\%$ wider SwiGLU layers (\roark{}) at $\le$ total parameters.}
   \label{tab:param_audit}
-  \resizebox{\linewidth}{!}{%
-  \begin{tabular}{llrrrrrr}
+  \begin{tabular}{lrrrrr}
     \toprule
-    \textbf{Scale} & \textbf{Model} & \textbf{Total} & \textbf{Non-Emb} & \textbf{Gate Params} & \textbf{SwiGLU $d_{\text{ff}}$} & \textbf{MLP Gain} & \textbf{KV Budget} \\
+    \textbf{Model} & \textbf{Total Params} & \textbf{Gate Params} & \textbf{SwiGLU $d_{\text{ff}}$} & \textbf{SwiGLU $\Delta$} & \textbf{KV Budget} \\
     \midrule
-    \multirow{4}{*}{\shortstack[l]{\textbf{400M}\\{\scriptsize 24L, $d{=}1024$}\\{\scriptsize 16H/4KV ($d_h{=}64$)}}}
-      & \ark{}              & 366.60M & 301.06M & 25.17M (8.4\%) & 2,816 & --- & 10\% \\
-      & \roarklite{}        & \textbf{341.83M} & 276.29M & \textbf{0.39M} ($64\times\downarrow$) & 2,816 & 0\% ($-24.8$M) & 10\% \\
-      & \roark{}            & \textbf{365.42M} & 299.89M & \textbf{0.39M} ($64\times\downarrow$) & 3,136 & +11.4\% & 10\% \\
-      & \roarknolora{}      & \textbf{365.06M} & 299.52M & \textbf{0.39M} ($64\times\downarrow$) & 3,200 & +13.6\% & 10\% \\
-    \midrule
-    \multirow{3}{*}{\shortstack[l]{\textbf{800M}\\{\scriptsize 24L, $d{=}1536$}\\{\scriptsize 24H/6KV ($d_h{=}64$)}}}
-      & \ark{}              & 757.66M & 659.36M & 56.62M (8.6\%) & 4,096 & --- & 10\% \\
-      & \roark{}            & \textbf{751.47M} & 653.17M & \textbf{0.88M} ($64\times\downarrow$) & 4,544 & +10.9\% & 10\% \\
-      & \roarknolora{}      & \textbf{750.93M} & 652.62M & \textbf{0.88M} ($64\times\downarrow$) & 4,608 & +12.5\% & 10\% \\
-    \midrule
-    \multirow{4}{*}{\shortstack[l]{\textbf{2B}\\{\scriptsize 28L, $d{=}2560$}\\{\scriptsize 20H/4KV ($d_h{=}128$)}}}
-      & \ark{}              & 2289.52M & 2125.68M & 183.50M (8.6\%) & 6,912 & --- & 15\% \\
-      & \roarklite{}        & \textbf{2107.45M} & 1943.61M & \textbf{1.43M} ($128\times\downarrow$) & 6,912 & 0\% ($-182.1$M) & 15\% \\
-      & \roark{}            & \textbf{2286.36M} & 2122.52M & \textbf{1.43M} ($128\times\downarrow$) & 7,744 & +12.0\% & 15\% \\
-      & \roarknolora{}      & \textbf{2285.53M} & 2121.69M & \textbf{1.43M} ($128\times\downarrow$) & 7,808 & +13.0\% & 15\% \\
+    \groupheader{6}{400M \normalfont\scriptsize\textcolor{arkslate}{(24L, $d{=}1024$, 16H/4KV, $d_h{=}64$)}} \\
+    \ark{}              & 366.6M & 25.17M (8.4\%) & 2,816 & --- & 10\% \\
+    \roarklite{}        & \textbf{341.8M} & \textbf{0.39M} ($64\times\downarrow$) & 2,816 & $-24.8$M params & 10\% \\
+    \rowcolor{rowtint}\roark{} & \textbf{365.4M} & \textbf{0.39M} ($64\times\downarrow$) & 3,136 & $+11.4\%$ & 10\% \\
+    \rowcolor{rowtint}\roarknolora{} & \textbf{365.1M} & \textbf{0.39M} ($64\times\downarrow$) & 3,200 & $+13.6\%$ & 10\% \\
+    \addlinespace[5pt]
+    \groupheader{6}{800M \normalfont\scriptsize\textcolor{arkslate}{(24L, $d{=}1536$, 24H/6KV, $d_h{=}64$)}} \\
+    \ark{}              & 757.7M & 56.62M (8.6\%) & 4,096 & --- & 10\% \\
+    \rowcolor{rowtint}\roark{} & \textbf{751.5M} & \textbf{0.88M} ($64\times\downarrow$) & 4,544 & $+10.9\%$ & 10\% \\
+    \rowcolor{rowtint}\roarknolora{} & \textbf{750.9M} & \textbf{0.88M} ($64\times\downarrow$) & 4,608 & $+12.5\%$ & 10\% \\
+    \addlinespace[5pt]
+    \groupheader{6}{2B \normalfont\scriptsize\textcolor{arkslate}{(28L, $d{=}2560$, 20H/4KV, $d_h{=}128$)}} \\
+    \ark{}              & 2,289.5M & 183.50M (8.6\%) & 6,912 & --- & 15\% \\
+    \roarklite{}        & \textbf{2,107.5M} & \textbf{1.43M} ($128\times\downarrow$) & 6,912 & $-182.1$M params & 15\% \\
+    \rowcolor{rowtint}\roark{} & \textbf{2,286.4M} & \textbf{1.43M} ($128\times\downarrow$) & 7,744 & $+12.0\%$ & 15\% \\
+    \rowcolor{rowtint}\roarknolora{} & \textbf{2,285.5M} & \textbf{1.43M} ($128\times\downarrow$) & 7,808 & $+13.0\%$ & 15\% \\
     \bottomrule
-  \end{tabular}}
+  \end{tabular}
 \end{table}
 
 \begin{figure}[t]
@@ -150,7 +168,7 @@ Because \ark{} also attaches rank-64 LoRA adapters before linear-branch QK-RMSNo
 \label{sec:setup}
 
 All models are trained from scratch on \textbf{SlimPajama-627B}~\citep{soboleva2023slimpajama} using \ark{}'s exact Appendix~A.1 recipe~\citep{bick2026ark} and native Hopper SM90 Triton kernels.
-We use the 32K Llama tokenizer (\texttt{fla-hub/\allowbreak transformer-1.3B-100B}) with untied input/output embeddings, AdamW ($\beta_1{=}0.9, \beta_2{=}0.95, \epsilon{=}10^{-15}$, weight decay $0.1$), a global batch size of 256 sequences, and a cosine schedule decaying to $0.1\times$ peak learning rate.
+We use the 32K Llama tokenizer (\texttt{fla-hub/\allowbreak transformer-1.3B-100B}) with untied embeddings, AdamW ($\beta_1{=}0.9$, $\beta_2{=}0.95$, $\epsilon{=}10^{-15}$, weight decay $0.1$), a global batch size of 256 sequences, and a cosine schedule decaying to $0.1\times$ peak learning rate.
 Our scaling ladder spans \textbf{400M $\times$ 15B} ($T{=}2048$, $\mathrm{lr}{=}4\times 10^{-4}$, 1,024 warmup, $4\times$ H100 DDP), \textbf{800M $\times$ 32B} ($T{=}4096$, $\mathrm{lr}{=}4\times 10^{-4}$, 1,024 warmup, $8\times$ H100 DDP), and \textbf{2B $\times$ 50B} ($T{=}8192$, $\mathrm{lr}{=}2\times 10^{-4}$, 2,048 warmup, $16\times$ H100 FSDP2), alongside a 400M \textsc{GLA} vs.\ \textsc{GLA + Head Gate} pair to test cross-architecture generality.
 
 We evaluate checkpoints on zero-shot \texttt{lm-eval}~\citep{gao2024lmeval} (LAMBADA, PIQA, HellaSwag, WinoGrande, ARC-e, ARC-c, and BoolQ, reporting the 5-task average matching \ark{} Table~17), Based recall~\citep{arora2024based} (SWDE, FDA, SQuAD-Completion), and RULER~\citep{hsieh2024ruler} NIAH-1/2/3 at 1K--8K via \texttt{StaticArkCache} with logged empirical KV retention.
@@ -190,37 +208,39 @@ With 1.2M fewer parameters ($398.7$M vs.\ $399.8$M), \textsc{GLA + Head Gate} be
 \begin{table}[t]
   \centering
   \footnotesize
-  \setlength{\tabcolsep}{3.0pt}
+  \renewcommand{\arraystretch}{1.18}
+  \setlength{\tabcolsep}{4.8pt}
   \caption{\textbf{Apples-to-apples SlimPajama-627B scaling results (32K untied vocab, matching \ark{} Tables~1 \& 17).} Published \ark{} 400M reference in black italics; measured SlimPajama values in upright text; \est{amber italics} mark placeholders awaiting run/eval completion.}
   \label{tab:main_sp}
-  \resizebox{\linewidth}{!}{%
-  \begin{tabular}{llrrrrrrrrrr}
+  \begin{tabular}{lrrrrrrrrr}
     \toprule
-    \textbf{Scale} & \textbf{Model} & \textbf{Params} & \textbf{Val $\downarrow$} & \textbf{KV\%} & \textbf{LMB (ppl)} & \textbf{5-Avg} & \textbf{SWDE} & \textbf{FDA} & \textbf{SQuAD} & \textbf{N1 (2K/4K)} & \textbf{N3 (2K/4K)} \\
+    & & & \multicolumn{3}{c}{\textbf{Language Modeling}} & \multicolumn{3}{c}{\textbf{Based Recall}} & \textbf{RULER} \\
+    \cmidrule(lr){4-6} \cmidrule(lr){7-9} \cmidrule(lr){10-10}
+    \textbf{Model} & \textbf{Params} & \textbf{KV\%} & \textbf{Val $\downarrow$} & \textbf{LMB (ppl)} & \textbf{5-Avg} & \textbf{SWDE} & \textbf{FDA} & \textbf{SQuAD} & \textbf{N1 (2K/4K)} \\
     \midrule
-    \multirow{6}{*}{\shortstack[l]{\textbf{400M}\\{\scriptsize 15B tok}\\{\scriptsize $T{=}2048$}}}
-      & \emph{\ark{} (paper ref.)} & \emph{374M} & \emph{--} & \emph{10.5} & \emph{31.5 (46.5)} & \emph{43.2} & \emph{53.8} & \emph{71.9} & \emph{30.5} & \emph{100 / 100} & \emph{70.1 / 81.8} \\
-      & \ark{} (ours)              & 366.6M & \est{2.356} & \est{10.2} & \est{31.5 (38.0)} & \est{43.3} & \est{53.5} & \est{71.2} & \est{30.4} & \est{100 / 70} & \est{--} \\
-      & \ark{} (${-}\text{Gate}$)  & 365.0M & 2.365 & 10.2 & 31.2 (39.2) & 44.5 & 52.5 & 60.0 & 32.7 & 100 / \loss{0} & 15 / 0 \\
-      & \roarklite{}               & 341.8M & 2.360 & 9.6 & 30.4 (40.8) & 43.7 & 50.0 & 62.3 & 32.0 & 100 / 25 & 15 / 5 \\
-      & \cellcolor{rowtint}\roark{} & \cellcolor{rowtint}365.4M & \cellcolor{rowtint}\textbf{2.346} & \cellcolor{rowtint}8.4 & \cellcolor{rowtint}\textbf{32.5 (36.3)} & \cellcolor{rowtint}\textbf{44.2} & \cellcolor{rowtint}\est{55.1} & \cellcolor{rowtint}\est{72.8} & \cellcolor{rowtint}\est{34.5} & \cellcolor{rowtint}100 / 10 & \cellcolor{rowtint}10 / 0 \\
-      & \cellcolor{rowtint}\roarknolora{} & \cellcolor{rowtint}365.1M & \cellcolor{rowtint}2.348 & \cellcolor{rowtint}10.4 & \cellcolor{rowtint}\textbf{31.9 (36.3)} & \cellcolor{rowtint}43.7 & \cellcolor{rowtint}50.1 & \cellcolor{rowtint}62.1 & \cellcolor{rowtint}\textbf{34.9} & \cellcolor{rowtint}\textbf{100 / 70} & \cellcolor{rowtint}15 / 5 \\
-    \midrule
-    \multirow{3}{*}{\shortstack[l]{\textbf{800M}\\{\scriptsize 32B tok}\\{\scriptsize $T{=}4096$}}}
-      & \ark{} (ours)              & 757.7M & 2.163 & \est{10.3} & \est{41.8} & \est{47.6} & \est{61.5} & \est{76.8} & \est{36.2} & \est{100 / 100} & \est{82.0 / 85.0} \\
-      & \cellcolor{rowtint}\roark{} & \cellcolor{rowtint}751.5M & \cellcolor{rowtint}\textbf{2.153} & \cellcolor{rowtint}\est{10.3} & \cellcolor{rowtint}\est{43.5} & \cellcolor{rowtint}\est{49.0} & \cellcolor{rowtint}\est{63.0} & \cellcolor{rowtint}\est{78.1} & \cellcolor{rowtint}\est{37.5} & \cellcolor{rowtint}\est{100 / 100} & \cellcolor{rowtint}\est{84.5 / 87.0} \\
-      & \cellcolor{rowtint}\roarknolora{} & \cellcolor{rowtint}750.9M & \cellcolor{rowtint}\est{--} & \cellcolor{rowtint}\est{10.3} & \cellcolor{rowtint}\est{43.2} & \cellcolor{rowtint}\est{48.8} & \cellcolor{rowtint}\est{61.2} & \cellcolor{rowtint}\est{75.5} & \cellcolor{rowtint}\est{37.0} & \cellcolor{rowtint}\est{100 / 100} & \cellcolor{rowtint}\est{81.0 / 83.5} \\
-    \midrule
-    \multirow{3}{*}{\shortstack[l]{\textbf{2B}\\{\scriptsize 50B tok}\\{\scriptsize $T{=}8192$}}}
-      & \ark{} (ours)              & 2289.5M & \est{--} & \est{15.0} & \est{--} & \est{--} & \est{--} & \est{--} & \est{--} & \est{--} & \est{--} \\
-      & \cellcolor{rowtint}\roark{} & \cellcolor{rowtint}2286.4M & \cellcolor{rowtint}\est{--} & \cellcolor{rowtint}\est{15.0} & \cellcolor{rowtint}\est{--} & \cellcolor{rowtint}\est{--} & \cellcolor{rowtint}\est{--} & \cellcolor{rowtint}\est{--} & \cellcolor{rowtint}\est{--} & \cellcolor{rowtint}\est{--} & \cellcolor{rowtint}\est{--} \\
-      & \cellcolor{rowtint}\roarknolora{} & \cellcolor{rowtint}2285.5M & \cellcolor{rowtint}\est{--} & \cellcolor{rowtint}\est{15.0} & \cellcolor{rowtint}\est{--} & \cellcolor{rowtint}\est{--} & \cellcolor{rowtint}\est{--} & \cellcolor{rowtint}\est{--} & \cellcolor{rowtint}\est{--} & \cellcolor{rowtint}\est{--} & \cellcolor{rowtint}\est{--} \\
-    \midrule
-    \multirow{2}{*}{\shortstack[l]{\textbf{400M GLA}\\{\scriptsize 15B, $T{=}2$K}}}
-      & GLA (dense gate)           & 399.8M & 2.561 & 0.0 & 24.9 (71.9) & 42.2 & 12.0 & 2.6 & 21.8 & 20 / 5 & 0 / 0 \\
-      & \cellcolor{rowtint}GLA + Head Gate & \cellcolor{rowtint}398.7M & \cellcolor{rowtint}\textbf{2.550} & \cellcolor{rowtint}0.0 & \cellcolor{rowtint}23.9 (74.8) & \cellcolor{rowtint}\textbf{42.4} & \cellcolor{rowtint}11.5 & \cellcolor{rowtint}\textbf{2.7} & \cellcolor{rowtint}\textbf{22.3} & \cellcolor{rowtint}20 / 5 & \cellcolor{rowtint}0 / 0 \\
+    \groupheader{10}{400M $\times$ 15B tokens \normalfont\scriptsize\textcolor{arkslate}{($T{=}2048$)}} \\
+    \emph{\ark{} (paper ref.)} & \emph{374M} & \emph{10.5} & \emph{---} & \emph{31.5 (46.5)} & \emph{43.2} & \emph{53.8} & \emph{71.9} & \emph{30.5} & \emph{100 / 100} \\
+    \ark{} (ours)              & 366.6M & \est{10.2} & \est{2.356} & \est{31.5 (38.0)} & \est{43.3} & \est{53.5} & \est{71.2} & \est{30.4} & \est{100 / 70} \\
+    \ark{} (${-}\text{Gate}$)  & 365.0M & 10.2 & 2.365 & 31.2 (39.2) & 44.5 & 52.5 & 60.0 & 32.7 & 100 / \loss{0} \\
+    \roarklite{}               & 341.8M & 9.6 & 2.360 & 30.4 (40.8) & 43.7 & 50.0 & 62.3 & 32.0 & 100 / 25 \\
+    \rowcolor{rowtint}\roark{} & 365.4M & 8.4 & \textbf{2.346} & \textbf{32.5 (36.3)} & \textbf{44.2} & \est{55.1} & \est{72.8} & \est{34.5} & 100 / 10 \\
+    \rowcolor{rowtint}\roarknolora{} & 365.1M & 10.4 & 2.348 & \textbf{31.9 (36.3)} & 43.7 & 50.1 & 62.1 & \textbf{34.9} & \textbf{100 / 70} \\
+    \addlinespace[5pt]
+    \groupheader{10}{800M $\times$ 32B tokens \normalfont\scriptsize\textcolor{arkslate}{($T{=}4096$)}} \\
+    \ark{} (ours)              & 757.7M & \est{10.3} & 2.163 & \est{41.8} & \est{47.6} & \est{61.5} & \est{76.8} & \est{36.2} & \est{100 / 100} \\
+    \rowcolor{rowtint}\roark{} & 751.5M & \est{10.3} & \textbf{2.153} & \est{43.5} & \est{49.0} & \est{63.0} & \est{78.1} & \est{37.5} & \est{100 / 100} \\
+    \rowcolor{rowtint}\roarknolora{} & 750.9M & \est{10.3} & \est{---} & \est{43.2} & \est{48.8} & \est{61.2} & \est{75.5} & \est{37.0} & \est{100 / 100} \\
+    \addlinespace[5pt]
+    \groupheader{10}{2B $\times$ 50B tokens \normalfont\scriptsize\textcolor{arkslate}{($T{=}8192$)}} \\
+    \ark{} (ours)              & 2,289.5M & \est{15.0} & \est{---} & \est{---} & \est{---} & \est{---} & \est{---} & \est{---} & \est{---} \\
+    \rowcolor{rowtint}\roark{} & 2,286.4M & \est{15.0} & \est{---} & \est{---} & \est{---} & \est{---} & \est{---} & \est{---} & \est{---} \\
+    \rowcolor{rowtint}\roarknolora{} & 2,285.5M & \est{15.0} & \est{---} & \est{---} & \est{---} & \est{---} & \est{---} & \est{---} & \est{---} \\
+    \addlinespace[5pt]
+    \groupheader{10}{400M Pure Linear Attention \normalfont\scriptsize\textcolor{arkslate}{(GLA, 15B tokens, $T{=}2048$, 0\% KV)}} \\
+    GLA (dense gate)           & 399.8M & 0.0 & 2.561 & 24.9 (71.9) & 42.2 & 12.0 & 2.6 & 21.8 & 20 / 5 \\
+    \rowcolor{rowtint}GLA + Head Gate & 398.7M & 0.0 & \textbf{2.550} & 23.9 (74.8) & \textbf{42.4} & 11.5 & \textbf{2.7} & \textbf{22.3} & 20 / 5 \\
     \bottomrule
-  \end{tabular}}
+  \end{tabular}
 \end{table}
 
 % ============================================================================
@@ -248,13 +268,16 @@ In single-H100 training, the fused kernel also avoids saving a dense $(B,T,H,d_h
 
 \begin{table}[t]
   \centering
-  \footnotesize
-  \setlength{\tabcolsep}{4.5pt}
+  \small
+  \renewcommand{\arraystretch}{1.2}
+  \setlength{\tabcolsep}{7.5pt}
   \caption{\textbf{Single-H100 CUDA-graph decode throughput at 2B scale (\texttt{batch=8}, 256 generated tokens, 10\% KV retention, matching \ark{} Fig.~5).} Reported in total generated tokens/s ($\uparrow$); all models verified with CUDA graphs enabled.}
   \label{tab:decode_speed}
   \begin{tabular}{lrrrrrrr}
     \toprule
-    \textbf{Model (2B)} & \textbf{Params} & \textbf{KV\%} & \textbf{4K} & \textbf{16K} & \textbf{32K} & \textbf{64K} & \textbf{vs.\ FoX @ 64K} \\
+    & & & \multicolumn{4}{c}{\textbf{Decode Throughput (tok/s $\uparrow$)}} & \\
+    \cmidrule(lr){4-7}
+    \textbf{Model (2B)} & \textbf{Params} & \textbf{KV\%} & \textbf{4K} & \textbf{16K} & \textbf{32K} & \textbf{64K} & \textbf{vs.\ FoX} \\
     \midrule
     FoX-2B (Full Softmax)   & 2.09B & 100.0\% & 1,026 & 421 & 236 & 126 & $1.0\times$ \\
     \ark{}-2B               & 2.29B &  10.1\% & 2,483 & 2,487 & 2,471 & 2,487 & $19.8\times$ \\

@@ -12,14 +12,14 @@
   xmin=5.0, xmax=15.3,
   ymin=2.335, ymax=2.625,
   grid=major,
-  grid style={dashed, gray!22},
+  grid style={dashed, gray!18, line width=0.35pt},
   legend pos=north east,
   legend cell align=left,
-  legend style={font=\tiny, draw=gray!35, fill=white, fill opacity=0.95, row sep=0.2pt, inner sep=2pt},
+  legend style={font=\tiny, draw=gray!30, line width=0.35pt, fill=white, fill opacity=0.95, row sep=0.2pt, inner sep=2.2pt},
   tick label style={font=\footnotesize},
   label style={font=\small},
   title={\small (a) 400M $\times$ 15B SlimPajama ($T{=}2048$)},
-  every axis plot/.append style={line width=0.95pt, mark=none},
+  every axis plot/.append style={line width=0.65pt, mark=none},
 ]
 \addplot[color=roarkamber] coordinates {
   (5.24, 2.5754) (5.77, 2.5523) (6.29, 2.5304) (6.82, 2.5130) (7.34, 2.4981)
@@ -52,7 +52,7 @@
 };
 \addlegendentry{RoArk ($-$LoRA) (365.1M)}
 
-\addplot[color=roarknavy, line width=1.15pt] coordinates {
+\addplot[color=roarknavy, line width=0.85pt] coordinates {
   (5.24, 2.5334) (5.77, 2.5153) (6.29, 2.4970) (6.82, 2.4814) (7.34, 2.4671)
   (7.86, 2.4529) (8.39, 2.4401) (8.91, 2.4271) (9.44, 2.4163) (9.96, 2.4048)
   (10.49, 2.3944) (11.01, 2.3849) (11.53, 2.3759) (12.06, 2.3720) (12.58, 2.3662)
@@ -75,14 +75,14 @@
   xmin=10.0, xmax=32.5,
   ymin=2.140, ymax=2.390,
   grid=major,
-  grid style={dashed, gray!22},
+  grid style={dashed, gray!18, line width=0.35pt},
   legend pos=north east,
   legend cell align=left,
-  legend style={font=\tiny, draw=gray!35, fill=white, fill opacity=0.95, row sep=0.2pt, inner sep=2pt},
+  legend style={font=\tiny, draw=gray!30, line width=0.35pt, fill=white, fill opacity=0.95, row sep=0.2pt, inner sep=2.2pt},
   tick label style={font=\footnotesize},
   label style={font=\small},
   title={\small (b) 800M $\times$ 32B SlimPajama ($T{=}4096$)},
-  every axis plot/.append style={line width=0.95pt, mark=none},
+  every axis plot/.append style={line width=0.65pt, mark=none},
 ]
 \addplot[color=arkslate] coordinates {
   (10.49, 2.3491) (11.53, 2.3287) (12.58, 2.3102) (13.63, 2.2955) (14.68, 2.2884)
@@ -93,7 +93,7 @@
 };
 \addlegendentry{Ark (757.7M)}
 
-\addplot[color=roarknavy, line width=1.15pt] coordinates {
+\addplot[color=roarknavy, line width=0.85pt] coordinates {
   (10.49, 2.3430) (11.53, 2.3214) (12.58, 2.3036) (13.63, 2.2873) (14.68, 2.2811)
   (15.73, 2.2672) (16.78, 2.2546) (17.83, 2.2418) (18.87, 2.2332) (19.92, 2.2228)
   (20.97, 2.2140) (22.02, 2.2043) (23.07, 2.1917) (24.12, 2.1842) (25.17, 2.1780)
