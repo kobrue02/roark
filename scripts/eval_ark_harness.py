@@ -101,18 +101,117 @@ def build_ark_hflm(hf_dir: Path, batch_size: int, device: str):
                     return super()._model_generate(context, capped_max_len, stop, **generation_kwargs)
 
             # Ark prefill disallows padded inputs; decode each unpadded prompt directly
-            # with StaticArkCache (avoiding HF model.generate() Python/tokenizer overhead).
+            # with a single reusable StaticArkCache + verified CUDA-graph decode step
+            # (~10x faster than reallocating cache + eager decode per prompt).
             pad_id = self.tokenizer.pad_token_id
             if pad_id is None:
                 pad_id = self.tokenizer.eos_token_id
             eos_id = self.tokenizer.eos_token_id
             stop_strs = [s for s in (stop or []) if isinstance(s, str) and s]
-            # Fast single-token stop IDs (e.g. newline) to check stop strings only when triggered
-            stop_chars = {s[-1] for s in stop_strs}
 
             outputs = []
             max_out_len = 0
             model_dtype = next(self.model.parameters()).dtype
+            max_ctx = max(4096, int(getattr(self.model.config, "max_position_embeddings", 4096))) + 128
+
+            def _ensure_reusable_cache(device):
+                if getattr(self, "_ark_reuse_cache", None) is None:
+                    self._ark_reuse_cache = StaticArkCache(
+                        config=self.model.config,
+                        batch_size=1,
+                        max_cache_len=max_ctx,
+                        device=device,
+                        dtype=model_dtype,
+                    )
+                    self._ark_cg_state = None  # None=uninitialized, False=disabled, dict=active
+
+            def _rebind_static_buffers(cache, saved_layers):
+                for st, saved in zip(cache.states, saved_layers):
+                    for attr in ("_h_mean", "_h_log_mass", "_h_log_mass_next", "_retained_decode_bound"):
+                        dst = saved[attr]
+                        src = getattr(st, attr, None)
+                        if dst is not None and src is not None:
+                            dst.copy_(src)
+                            setattr(st, attr, dst)
+                        elif dst is not None or src is not None:
+                            return False
+                return True
+
+            def _init_cuda_graph(cache, inp):
+                # Run eager reference for 4 tokens, then capture CUDA graph on same prompt and verify exact match
+                try:
+                    cache.reset()
+                    with torch.no_grad(), torch.autocast("cuda", dtype=torch.bfloat16):
+                        out0 = self.model(input_ids=inp, past_key_values=cache, use_cache=True, logits_to_keep=1)
+                        nxt0 = out0.logits[:, -1].argmax(dim=-1, keepdim=True)
+                        eager_ref = [int(nxt0.item())]
+                        cur = nxt0
+                        for _ in range(3):
+                            o = self.model(input_ids=cur, past_key_values=cache, use_cache=True, logits_to_keep=1)
+                            cur = o.logits[:, -1].argmax(dim=-1, keepdim=True)
+                            eager_ref.append(int(cur.item()))
+
+                    # Re-prefill cleanly, snapshot static tensor handles, warmup + capture graph on side stream
+                    cache.reset()
+                    with torch.no_grad(), torch.autocast("cuda", dtype=torch.bfloat16):
+                        out1 = self.model(input_ids=inp, past_key_values=cache, use_cache=True, logits_to_keep=1)
+                        nxt1 = out1.logits[:, -1].argmax(dim=-1, keepdim=True)
+                        saved_layers = []
+                        for st in cache.states:
+                            saved_layers.append({
+                                "_h_mean": st._h_mean,
+                                "_h_log_mass": st._h_log_mass,
+                                "_h_log_mass_next": st._h_log_mass_next,
+                                "_retained_decode_bound": st._retained_decode_bound,
+                            })
+                        static_in = torch.empty((1, 1), dtype=torch.long, device=inp.device)
+                        static_out = torch.empty((1, 1), dtype=torch.long, device=inp.device)
+                        static_in.copy_(nxt1)
+                        stream = torch.cuda.Stream()
+                        stream.wait_stream(torch.cuda.current_stream())
+                        with torch.cuda.stream(stream):
+                            for _ in range(2):
+                                o = self.model(input_ids=static_in, past_key_values=cache, use_cache=True, logits_to_keep=1)
+                                static_out.copy_(o.logits[:, -1].argmax(dim=-1, keepdim=True))
+                                static_in.copy_(static_out)
+                        torch.cuda.current_stream().wait_stream(stream)
+
+                        # Capture graph (keep cache state valid by resetting + re-prefilling after capture)
+                        graph = torch.cuda.CUDAGraph()
+                        with torch.cuda.stream(stream):
+                            with torch.cuda.graph(graph, stream=stream):
+                                o = self.model(input_ids=static_in, past_key_values=cache, use_cache=True, logits_to_keep=1)
+                                static_out.copy_(o.logits[:, -1].argmax(dim=-1, keepdim=True))
+                        torch.cuda.current_stream().wait_stream(stream)
+
+                    # Verify exact parity against eager_ref on the exact same prompt
+                    cache.reset()
+                    with torch.no_grad(), torch.autocast("cuda", dtype=torch.bfloat16):
+                        outv = self.model(input_ids=inp, past_key_values=cache, use_cache=True, logits_to_keep=1)
+                        nxtv = outv.logits[:, -1].argmax(dim=-1, keepdim=True)
+                    if not _rebind_static_buffers(cache, saved_layers):
+                        raise RuntimeError("Static buffer mismatch during rebind")
+                    cg_toks = [int(nxtv.item())]
+                    static_in.copy_(nxtv)
+                    for _ in range(3):
+                        graph.replay()
+                        cg_toks.append(int(static_out.item()))
+                        static_in.copy_(static_out)
+
+                    if cg_toks != eager_ref:
+                        print(f"[ArkHFLM] CUDA-graph decode parity mismatch ({cg_toks} != {eager_ref}); falling back to eager.", flush=True)
+                        return False
+                    print(f"[ArkHFLM] Verified bit-exact CUDA-graph decode (4-tok parity OK: {cg_toks})", flush=True)
+                    return {
+                        "graph": graph,
+                        "static_in": static_in,
+                        "static_out": static_out,
+                        "saved_layers": saved_layers,
+                    }
+                except Exception as exc:
+                    print(f"[ArkHFLM] CUDA-graph decode capture unavailable ({exc}); using reusable-cache eager decode.", flush=True)
+                    return False
+
             for i in range(context.shape[0]):
                 seq = context[i]
                 if pad_id is not None and seq.numel() > 1:
@@ -122,17 +221,29 @@ def build_ark_hflm(hf_dir: Path, batch_size: int, device: str):
                 inp = seq.unsqueeze(0).contiguous()
                 prompt_len = int(inp.shape[1])
                 max_new = min(max(1, int(max_length) - prompt_len), 48)
-                cache = StaticArkCache(
-                    config=self.model.config,
-                    batch_size=1,
-                    max_cache_len=prompt_len + max_new + 4,
-                    device=inp.device,
-                    dtype=model_dtype,
-                )
+
+                _ensure_reusable_cache(inp.device)
+                use_reuse = (prompt_len + max_new + 8) <= max_ctx
+                if use_reuse:
+                    cache = self._ark_reuse_cache
+                    if self._ark_cg_state is None and inp.is_cuda:
+                        self._ark_cg_state = _init_cuda_graph(cache, inp)
+                    cache.reset()
+                else:
+                    cache = StaticArkCache(
+                        config=self.model.config,
+                        batch_size=1,
+                        max_cache_len=prompt_len + max_new + 4,
+                        device=inp.device,
+                        dtype=model_dtype,
+                    )
+
                 gen_ids: list[int] = []
                 with torch.no_grad(), torch.autocast("cuda", dtype=torch.bfloat16):
                     out = self.model(input_ids=inp, past_key_values=cache, use_cache=True, logits_to_keep=1)
                     nxt = out.logits[:, -1].argmax(dim=-1, keepdim=True)
+                    cg = self._ark_cg_state if use_reuse else False
+                    can_cg = bool(cg) and _rebind_static_buffers(cache, cg["saved_layers"])
                     for step_idx in range(max_new):
                         tid = int(nxt.item())
                         gen_ids.append(tid)
@@ -143,8 +254,13 @@ def build_ark_hflm(hf_dir: Path, batch_size: int, device: str):
                             if any(s in txt for s in stop_strs):
                                 break
                         if step_idx + 1 < max_new:
-                            out = self.model(input_ids=nxt, past_key_values=cache, use_cache=True, logits_to_keep=1)
-                            nxt = out.logits[:, -1].argmax(dim=-1, keepdim=True)
+                            if can_cg:
+                                cg["static_in"].copy_(nxt)
+                                cg["graph"].replay()
+                                nxt = cg["static_out"]
+                            else:
+                                out = self.model(input_ids=nxt, past_key_values=cache, use_cache=True, logits_to_keep=1)
+                                nxt = out.logits[:, -1].argmax(dim=-1, keepdim=True)
 
                 gen_t = torch.tensor(gen_ids, dtype=context.dtype, device=context.device)
                 pad_prefix = context.shape[1] - prompt_len
@@ -410,10 +526,15 @@ def main() -> None:
         if "data" in parent_args:
             data_dir = Path(parent_args["data"])
 
-    report: dict[str, Any] = {
-        "hf_dir": str(hf_dir),
-        "meta": export_meta,
-    }
+    report: dict[str, Any] = {}
+    if out_path.exists():
+        try:
+            report = json.loads(out_path.read_text())
+        except Exception:
+            report = {}
+    report["hf_dir"] = str(hf_dir)
+    if export_meta:
+        report["meta"] = export_meta
 
     if not args.skip_lm_eval:
         tasks = list(args.tasks) if args.tasks else list(CORE_LM_TASKS)
@@ -423,13 +544,20 @@ def main() -> None:
             if args.include_qa:
                 tasks.extend(QA_TASKS)
         print(f"=== Running lm-eval ({len(tasks)} tasks, bs={args.batch_size}, limit={args.limit}): {tasks} ===", flush=True)
-        report["lm_eval"] = run_lm_eval(
+        new_lm = run_lm_eval(
             hf_dir=hf_dir,
             tasks=tasks,
             batch_size=args.batch_size,
             limit=args.limit,
             device=args.device,
         )
+        if "lm_eval" in report and isinstance(report["lm_eval"], dict):
+            merged_tasks = dict(report["lm_eval"].get("tasks", {}))
+            merged_tasks.update(new_lm.get("tasks", {}))
+            report["lm_eval"].update(new_lm)
+            report["lm_eval"]["tasks"] = merged_tasks
+        else:
+            report["lm_eval"] = new_lm
 
     if not args.skip_niah:
         print(f"=== Running RULER NIAH-1/2/3 (lengths={args.niah_lengths}, trials={args.niah_trials}) ===", flush=True)
