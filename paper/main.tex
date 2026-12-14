@@ -162,7 +162,7 @@ Table~\ref{tab:main_sp} and Figure~\ref{fig:loss_scaling} report our SlimPajama-
 \begin{figure}[t]
   \centering
   \input{figures/fig_loss_scaling.tex}
-  \caption{\textbf{SlimPajama-627B validation loss curves across model scales.} \textbf{(a) 400M $\times$ 15B ($T{=}2048$):} \roark{} and \roarknolora{} stay cleanly below \ark{} throughout training with fewer parameters; \roarklite{} tracks closely behind \ark{} despite dropping 24.8M parameters, while removing gating altogether (\ark{}\,(${-}\text{Gate}$)) consistently underperforms. \textbf{(b) 800M $\times$ 32B ($T{=}4096$):} Both \roark{} ($-0.0115$ nats @ 29.4B) and \roarknolora{} pull steadily ahead of \ark{} with 6.2M--6.7M fewer parameters (2B $\times$ 50B panel to be added on completion).}
+  \caption{\textbf{SlimPajama-627B validation loss curves across model scales.} \textbf{(a) 400M $\times$ 15B ($T{=}2048$):} \roark{} and \roarknolora{} stay cleanly below \ark{} throughout training with fewer parameters; \roarklite{} tracks closely behind \ark{} despite dropping 24.8M parameters, while removing gating altogether (\ark{}\,(${-}\text{Gate}$)) consistently underperforms. \textbf{(b) 800M $\times$ 32B ($T{=}4096$):} Both \roark{} (final \textbf{2.1525} vs.\ \ark{} $2.1628$, $-0.0103$ nats @ 32B) and \roarknolora{} ($2.1534$ @ 30.4B) pull decisively ahead of \ark{} with 6.2M--6.7M fewer parameters (2B $\times$ 50B panel to be added on completion).}
   \label{fig:loss_scaling}
 \end{figure}
 
@@ -176,7 +176,7 @@ By contrast, removing output gating altogether (\ark{}\,(${-}\text{Gate}$), 365.
 
 Comparing \roark{} against \roarknolora{} across scales reveals an interesting trend.
 At 400M, \roarknolora{} already reaches $36.3$ LAMBADA perplexity, $34.9\%$ SQuAD ($+4.4$ over published \ark{}'s $30.5\%$), and $100/70\%$ NIAH-1 (2K/4K), while keeping QK-LoRA (\roark{}) lowers final validation loss slightly further ($2.3460$ vs.\ $2.3481$).
-At \textbf{800M $\times$ 32B} ($T{=}4096$, $8\times$ H100), however, \emph{both} variants pull decisively ahead of \ark{} (757.7M) with $6.2$M--$6.7$M fewer parameters (Figure~\ref{fig:loss_scaling}b): at matched 26.2B tokens, \roarknolora{} hits \textbf{2.1712} ($-0.0111$ nats vs.\ \ark{}'s $2.1823$) and \roark{} reaches \textbf{2.1723} ($-0.0100$ nats, widening to $-0.0115$ nats at 29.4B while training $+2.5\%$ faster than \ark{}).
+At \textbf{800M $\times$ 32B} ($T{=}4096$, $8\times$ H100), however, \emph{both} variants pull decisively ahead of \ark{} (757.7M) with $6.2$M--$6.7$M fewer parameters (Figure~\ref{fig:loss_scaling}b): \roark{} finishes at \textbf{2.1525} validation loss ($2\times$ extrap.\ \textbf{2.1332}) vs.\ \ark{}'s $2.1628$ ($2\times$ extrap.\ $2.1437$)---a $-0.0103$ nat gain ($-0.0105$ at $2\times$ length) while training $+2.5\%$ faster---and \roarknolora{} tracks slightly lower still ($2.1534$ vs.\ \roark{}'s $2.1543$ and \ark{}'s $2.1656$ at 30.4B tokens).
 Running all three architectures at \textbf{2B $\times$ 50B} ($T{=}8192$) will establish whether the LoRA-free advantage continues to grow at larger widths.
 
 \subsection{Generalizing to Pure Linear Attention (GLA)}
@@ -204,8 +204,8 @@ With 1.2M fewer parameters ($398.7$M vs.\ $399.8$M), \textsc{GLA + Head Gate} be
       & \cellcolor{rowtint}\roarknolora{} & \cellcolor{rowtint}365.1M & \cellcolor{rowtint}2.348 & \cellcolor{rowtint}10.4 & \cellcolor{rowtint}\textbf{31.9 (36.3)} & \cellcolor{rowtint}43.7 & \cellcolor{rowtint}50.1 & \cellcolor{rowtint}62.1 & \cellcolor{rowtint}\textbf{34.9} & \cellcolor{rowtint}\textbf{100 / 70} & \cellcolor{rowtint}15 / 5 \\
     \midrule
     \multirow{3}{*}{\shortstack[l]{\textbf{800M}\\{\scriptsize 32B tok}\\{\scriptsize $T{=}4096$}}}
-      & \ark{} (ours)              & 757.7M & \est{--} & \est{10.3} & \est{41.8} & \est{47.6} & \est{61.5} & \est{76.8} & \est{36.2} & \est{100 / 100} & \est{82.0 / 85.0} \\
-      & \cellcolor{rowtint}\roark{} & \cellcolor{rowtint}751.5M & \cellcolor{rowtint}\est{--} & \cellcolor{rowtint}\est{10.3} & \cellcolor{rowtint}\est{43.5} & \cellcolor{rowtint}\est{49.0} & \cellcolor{rowtint}\est{63.0} & \cellcolor{rowtint}\est{78.1} & \cellcolor{rowtint}\est{37.5} & \cellcolor{rowtint}\est{100 / 100} & \cellcolor{rowtint}\est{84.5 / 87.0} \\
+      & \ark{} (ours)              & 757.7M & 2.163 & \est{10.3} & \est{41.8} & \est{47.6} & \est{61.5} & \est{76.8} & \est{36.2} & \est{100 / 100} & \est{82.0 / 85.0} \\
+      & \cellcolor{rowtint}\roark{} & \cellcolor{rowtint}751.5M & \cellcolor{rowtint}\textbf{2.153} & \cellcolor{rowtint}\est{10.3} & \cellcolor{rowtint}\est{43.5} & \cellcolor{rowtint}\est{49.0} & \cellcolor{rowtint}\est{63.0} & \cellcolor{rowtint}\est{78.1} & \cellcolor{rowtint}\est{37.5} & \cellcolor{rowtint}\est{100 / 100} & \cellcolor{rowtint}\est{84.5 / 87.0} \\
       & \cellcolor{rowtint}\roarknolora{} & \cellcolor{rowtint}750.9M & \cellcolor{rowtint}\est{--} & \cellcolor{rowtint}\est{10.3} & \cellcolor{rowtint}\est{43.2} & \cellcolor{rowtint}\est{48.8} & \cellcolor{rowtint}\est{61.2} & \cellcolor{rowtint}\est{75.5} & \cellcolor{rowtint}\est{37.0} & \cellcolor{rowtint}\est{100 / 100} & \cellcolor{rowtint}\est{81.0 / 83.5} \\
     \midrule
     \multirow{3}{*}{\shortstack[l]{\textbf{2B}\\{\scriptsize 50B tok}\\{\scriptsize $T{=}8192$}}}

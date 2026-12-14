@@ -47,7 +47,7 @@ Replacing `g_proj` with a single learned scalar gate per head (`64×–128×` fe
 | GLA (0% KV) | 399.8M | 2.5608 | 24.9 (71.9) | 42.2 | 91.0k tok/s |
 | **GLA + Head Gate** (0% KV) | **398.7M** | **2.5500** | 23.9 (74.8) | **42.4** | 85.8k tok/s |
 
-*(800M × 32B SlimPajama runs are currently nearing completion, with `RoArk` leading `Ark` by `−0.0115` nats at 29.4B tokens while training `+2.5%` faster; 2B × 50B runs are queued next.)*
+*(**800M × 32B SlimPajama (`T=4096`):** `RoArk` (`751.5M`) finishes at **`2.1525`** val loss / **`2.1332`** 2× extrap vs. `Ark` (`757.7M`) `2.1628` / `2.1437` (`−0.0103` nats, `+2.5%` faster training with `6.2M` fewer params); `RoArk (−LoRA)` is at `96%` and tracking `2.1534` @ 30.4B; 800M downstream evals and 2B × 50B runs are up next.)*
 
 ## Repository Layout
 
