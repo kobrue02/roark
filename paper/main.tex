@@ -109,7 +109,7 @@ Auditing \ark{}'s non-embedding parameter budget revealed a striking structural 
 Under \ark{}'s 4:1--5:1 GQA ratios, all key and value projections combined cost only $0.4$--$0.5\,d^2$ per layer ($12.6$M at 400M; $73.4$M at 2B), and \ark{}'s defining routing, decay, and QK-LoRA machinery together cost just $4.1$M at 400M ($15.7$M at 2B).
 Yet the single dense output gate \texttt{g\_proj} ($W_g \in \mathbb{R}^{d \times d}$) consumes \textbf{8.4\%--8.6\% of all non-embedding parameters} ($25.2$M at 400M, $56.6$M at 800M, $183.5$M at 2B)---\textbf{2.0--2.5$\times$ larger than all K and V projections combined} and \textbf{6--11$\times$ larger than the entire router, decay, and QK-LoRA stack}.
 This $O(d^2)$ gate is largely a holdover from pure linear-recurrent models~\citep{yang2024gla,dao2024mamba2}, which rely on heavy per-channel gating to filter compressed state; in \ark{}, sparse softmax already handles exact retrieval and the immediately following SwiGLU block already provides a $2.75\times$ wider channel-wise gated nonlinearity.
-Variance decomposition of \texttt{g\_proj} activations further showed that \est{$\approx 90\%$} of its variance sits \emph{within} heads rather than across heads, suggesting that almost all per-channel degrees of freedom are redundant.
+Variance decomposition of \texttt{g\_proj} activations on trained SlimPajama-627B \ark{}-800M further shows that \textbf{82.7\%} of its variance sits \emph{within} heads rather than across heads, indicating that most per-channel degrees of freedom are redundant.
 
 We leave \ark{}'s router, decay, QK-RMSNorm, and output RMSNorm untouched, and replace dense channel gating with one scalar head gate per head:
 \begin{equation}
@@ -192,6 +192,7 @@ By contrast, removing output gating altogether (\ark{}\,(${-}\text{Gate}$), 365.
 
 The same advantage holds cleanly at larger scale (Figure~\ref{fig:loss_scaling}b).
 At \textbf{800M $\times$ 32B} ($T{=}4096$, $8\times$ H100), \roark{} (751.5M) finishes at \textbf{2.1525} validation loss ($2\times$ extrap.\ \textbf{2.1332}) versus \ark{}'s (757.7M) $2.1628$ ($2\times$ extrap.\ $2.1437$)---a $-0.0103$ nat gain ($-0.0105$ at $2\times$ length) with $6.2$M fewer parameters while training $+2.5\%$ faster ($241.1$k vs.\ $235.1$k tok/s).
+On zero-shot benchmarks, \roark{}-800M improves LAMBADA accuracy by \textbf{+2.45 pts} (\textbf{37.6\%} vs.\ $35.1\%$) and cuts LAMBADA perplexity by \textbf{14.9\%} (\textbf{23.8} vs.\ $27.9$), improves 4 of 5 commonsense tasks (PIQA $68.1$ vs.\ $68.0$, HellaSwag $42.4$ vs.\ $41.7$, WinoGrande $50.9$ vs.\ $50.4$, ARC-e $48.7$ vs.\ $48.1$) for \textbf{46.9\%} 5-Avg ($+0.30$ pts; \textbf{45.4\%} vs.\ $44.7\%$ 6-Avg including LAMBADA), matches \ark{} at \textbf{100/100/100\%} RULER NIAH-1 across the full 1K--4K training context, and matches \ark{} across NIAH-2 ($40/15/10/5\%$) and NIAH-3 ($15/10/5\%$ at 2K--8K); only on $2\times$-extrapolated 8K NIAH-1 does dense \ark{} retain an edge ($90\%$ vs.\ $45\%$).
 Running \ark{} and \roark{} at \textbf{2B $\times$ 50B} ($T{=}8192$, $16\times$ H100) will complete the scaling curve across a $6\times$ parameter range.
 We also ablate removing \ark{}'s rank-64 QK-LoRA adapters across all three scales in Appendix~\ref{app:lora}, observing comparable language-modeling gains with slightly higher long-context decode latency.
 
@@ -221,8 +222,8 @@ With 1.2M fewer parameters ($398.7$M vs.\ $399.8$M), \textsc{GLA + Head Gate} be
     \rowcolor{rowtint}\roark{} & 365.4M & 8.4 & \textbf{2.346} & \textbf{32.5 (36.3)} & \textbf{44.2} & \est{55.1} & \est{72.8} & \est{34.5} & 100 / 10 \\
     \addlinespace[5pt]
     \groupheader{10}{800M $\times$ 32B tokens \normalfont\scriptsize\textcolor{arkslate}{($T{=}4096$)}} \\
-    \ark{} (ours)              & 757.7M & \est{10.3} & 2.163 & \est{41.8} & \est{47.6} & \est{61.5} & \est{76.8} & \est{36.2} & \est{100 / 100} \\
-    \rowcolor{rowtint}\roark{} & 751.5M & \est{10.3} & \textbf{2.153} & \est{43.5} & \est{49.0} & \est{63.0} & \est{78.1} & \est{37.5} & \est{100 / 100} \\
+    \ark{} (ours)              & 757.7M & 9.0 & 2.163 & 35.1 (27.9) & 46.6 & \est{61.5} & \est{76.8} & \est{36.2} & 100 / 100 \\
+    \rowcolor{rowtint}\roark{} & 751.5M & 10.6 & \textbf{2.153} & \textbf{37.6 (23.8)} & \textbf{46.9} & \est{63.0} & \est{78.1} & \est{37.5} & \textbf{100 / 100} \\
     \addlinespace[5pt]
     \groupheader{10}{2B $\times$ 50B tokens \normalfont\scriptsize\textcolor{arkslate}{($T{=}8192$)}} \\
     \ark{} (ours)              & 2,289.5M & \est{15.0} & \est{---} & \est{---} & \est{---} & \est{---} & \est{---} & \est{---} & \est{---} \\
@@ -239,15 +240,15 @@ With 1.2M fewer parameters ($398.7$M vs.\ $399.8$M), \textsc{GLA + Head Gate} be
 \section{Mechanistic Probe and Long-Context Decoding}
 \label{sec:mech}
 
-Probing our trained SlimPajama 400M \roark{} checkpoint on validation prose ($16 \times 1024$ tokens) and RULER NIAH-1 ($T{=}1024$, Figure~\ref{fig:valve_mech}) illustrates how the 0.39M head gate operates.
-The sigmoid head gate organically learns strong head-level sparsity (\textbf{mean gate $0.179$}, suppressing $\approx 82\%$ of head output mass by default; $0.191$ on \roarklite{}), modulating cleanly across retrieval spans ($0.190$ haystack $\to$ $0.187$ needle $\to$ \textbf{$0.201$ query peak} $\to$ $0.169$ answer) while preserving retrieved value directions uniformly across all channels of each head.
-Simultaneously, the router retains \textbf{$2.02\times$ more KV entries} on needle tokens than haystack tokens ($15.4\%$ vs.\ $7.6\%$).
-By contrast, in dense \ark{}, \est{$\approx 90\%$} of $\mathrm{SiLU}(W_g x)$ variance sits \emph{within} heads, yet removing every within-head degree of freedom strictly lowers perplexity.
+Probing our trained SlimPajama-627B 800M \ark{} and \roark{} checkpoints on validation prose ($16 \times 1024$ tokens) and RULER NIAH-1 ($T{=}1024$, Figure~\ref{fig:valve_mech}) reveals how the two gating mechanisms differ.
+In dense \ark{}-800M, \textbf{82.7\%} of $\mathrm{SiLU}(W_g x)$ activation variance sits \emph{within} heads (mean gate $0.525$ on prose), yet eliminating all within-head degrees of freedom strictly improves language modeling.
+In \roark{}-800M, the 0.88M sigmoid head gate organically learns strong head-level sparsity (\textbf{mean gate $0.179$}, suppressing $\approx 82\%$ of head output mass by default---identical to 400M \roark{}'s $0.179$ and \roarklite{}'s $0.191$), modulating cleanly across retrieval spans ($0.196$ haystack $\to$ $0.189$ needle $\to$ \textbf{$0.207$ query peak} $\to$ $0.176$ answer) while preserving retrieved value directions uniformly across all channels of each head.
+Simultaneously, \roark{}-800M's router concentrates \textbf{$2.00\times$ more KV entries} on needle tokens than haystack tokens ($16.9\%$ vs.\ $8.4\%$, exceeding \ark{}-800M's $1.80\times$ at $14.6\%$ vs.\ $8.1\%$ and matching 400M \roark{}'s $2.02\times$).
 
 \begin{figure}[t]
   \centering
   \input{figures/fig_valve_mech.tex}
-  \caption{\textbf{Mechanistic span probe on RULER NIAH-1 ($T{=}1024$, 400M SlimPajama-627B).} Measured on flagship \roark{} (15B): the router concentrates $2.02\times$ more KV entries on the needle span ($15.4\%$ vs.\ $7.6\%$ haystack), while the 0.39M head gate stays highly sparse ($0.179$ mean on prose) and peaks on the retrieval query span (\ark{} SlimPajama overlay to be added on completion).}
+  \caption{\textbf{Mechanistic span probe on RULER NIAH-1 ($T{=}1024$, 800M $\times$ 32B SlimPajama-627B).} \textbf{(a)} \roark{}-800M's router concentrates $2.00\times$ more KV entries on the needle span ($16.9\%$ vs.\ $8.4\%$ haystack), exceeding \ark{}-800M ($1.80\times$). \textbf{(b)} While \ark{}'s dense gate carries $82.7\%$ within-head variance, \roark{}'s scalar head gate learns $3\times$ sparser head-level control ($0.179$ prose mean) that peaks cleanly on the retrieval query span.}
   \label{fig:valve_mech}
 \end{figure}
 
@@ -332,7 +333,7 @@ We therefore retain QK-LoRA in our flagship \roark{} configuration for the clean
     400M (15B) & \roark{}        & 365.4M & 3,136 & \textbf{2.346} & \textbf{32.5 (36.3)} & \textbf{44.2} & \est{34.5} & 100 / 10 \\
     400M (15B) & \roarknolora{}  & 365.1M & 3,200 & 2.348 & 31.9 (\textbf{36.3}) & 43.7 & \textbf{34.9} & \textbf{100 / 70} \\
     \addlinespace[4pt]
-    800M (32B) & \roark{}        & 751.5M & 4,544 & \textbf{2.153} & \est{43.5} & \est{49.0} & \est{37.5} & \est{100 / 100} \\
+    800M (32B) & \roark{}        & 751.5M & 4,544 & \textbf{2.153} & \textbf{37.6 (23.8)} & \textbf{46.9} & \est{37.5} & \textbf{100 / 100} \\
     800M (32B) & \roarknolora{}  & 750.9M & 4,608 & \est{2.153} & \est{43.2} & \est{48.8} & \est{37.0} & \est{100 / 100} \\
     \addlinespace[4pt]
     2B (50B)   & \roark{}        & 2,286.4M & 7,744 & \est{---} & \est{---} & \est{---} & \est{---} & \est{---} \\

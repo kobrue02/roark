@@ -1,65 +1,71 @@
-% Mechanistic probe on RULER NIAH-1 @ 1024 (real SlimPajama 400M RoArk(-LoRA) from analyze_valve.py;
-% Ark & RoArk SlimPajama overlays to be added once sp400_ark / sp400_roark finish)
+% Mechanistic span probe on RULER NIAH-1 @ 1024 (verified 800M x 32B SlimPajama-627B Ark vs. RoArk)
 \resizebox{\linewidth}{!}{%
 \begin{tikzpicture}
 \begin{axis}[
   name=m1,
-  width=7.4cm,
-  height=4.8cm,
-  ybar=4pt,
-  bar width=16pt,
-  enlarge x limits=0.20,
+  width=7.6cm,
+  height=5.0cm,
+  ybar=3pt,
+  bar width=11pt,
+  enlarge x limits=0.22,
   symbolic x coords={Haystack, Needle, Query, Answer},
   xtick=data,
   ylabel={Empirical KV Retention (\%)},
-  ymin=0, ymax=23,
+  ymin=0, ymax=24.5,
   grid=major,
   ymajorgrids=true,
   xmajorgrids=false,
-  grid style={dashed, gray!25},
+  grid style={dashed, gray!18, line width=0.35pt},
   nodes near coords,
-  nodes near coords style={font=\scriptsize\bfseries, anchor=south, /pgf/number format/fixed, /pgf/number format/precision=1, /pgf/number format/fixed zerofill},
+  nodes near coords style={font=\tiny\bfseries, anchor=south, /pgf/number format/fixed, /pgf/number format/precision=1, /pgf/number format/fixed zerofill},
   legend pos=north east,
-  legend style={font=\scriptsize, draw=gray!40, fill=white, fill opacity=0.92},
+  legend style={font=\tiny, draw=gray!30, line width=0.35pt, fill=white, fill opacity=0.95, inner sep=2pt},
   tick label style={font=\footnotesize},
   label style={font=\small},
-  title={\small (a) Router KV Retention by Span (NIAH-1)},
+  title={\small (a) Router KV Retention by Span (800M, NIAH-1)},
 ]
-\addplot[fill=roarkteal!80, draw=roarkteal!90!black] coordinates {
-  (Haystack, 7.6) (Needle, 15.4) (Query, 11.3) (Answer, 8.7)
+\addplot[fill=arkslate!65, draw=arkslate] coordinates {
+  (Haystack, 8.1) (Needle, 14.6) (Query, 11.7) (Answer, 8.2)
 };
-\legend{RoArk 400M SlimPajama (2.02$\times$ needle)}
+\addplot[fill=roarkteal!80, draw=roarkteal!90!black] coordinates {
+  (Haystack, 8.4) (Needle, 16.9) (Query, 12.0) (Answer, 10.7)
+};
+\legend{Ark-800M (1.80$\times$ needle), RoArk-800M (2.00$\times$ needle)}
 \end{axis}
 
 \begin{axis}[
   at={(m1.east)},
   anchor=west,
-  xshift=2.0cm,
-  width=7.4cm,
-  height=4.8cm,
-  ybar=4pt,
-  bar width=16pt,
-  enlarge x limits=0.20,
+  xshift=1.9cm,
+  width=7.6cm,
+  height=5.0cm,
+  ybar=3pt,
+  bar width=11pt,
+  enlarge x limits=0.22,
   symbolic x coords={Haystack, Needle, Query, Answer},
   xtick=data,
-  ylabel={Mean Head Gate $\sigma(w_h^\top x + b_h)$},
-  ymin=0.14, ymax=0.24,
+  ylabel={Mean Output Gate Activation},
+  ymin=0, ymax=1.15,
+  ytick={0, 0.2, 0.4, 0.6, 0.8, 1.0},
   grid=major,
   ymajorgrids=true,
   xmajorgrids=false,
-  grid style={dashed, gray!25},
+  grid style={dashed, gray!18, line width=0.35pt},
   nodes near coords,
-  nodes near coords style={font=\scriptsize\bfseries, anchor=south, /pgf/number format/fixed, /pgf/number format/precision=3, /pgf/number format/fixed zerofill},
+  nodes near coords style={font=\tiny\bfseries, anchor=south, /pgf/number format/fixed, /pgf/number format/precision=2, /pgf/number format/fixed zerofill},
   legend pos=north east,
-  legend style={font=\scriptsize, draw=gray!40, fill=white, fill opacity=0.92},
+  legend style={font=\tiny, draw=gray!30, line width=0.35pt, fill=white, fill opacity=0.95, inner sep=2pt},
   tick label style={font=\footnotesize},
   label style={font=\small},
-  title={\small (b) Sparse Head Gate Across Spans},
+  title={\small (b) Output Gate Magnitude Across Spans (800M)},
 ]
-\addplot[fill=roarknavy!80, draw=roarknavy] coordinates {
-  (Haystack, 0.190) (Needle, 0.187) (Query, 0.201) (Answer, 0.169)
+\addplot[fill=roarkred!65, draw=roarkred!85!black] coordinates {
+  (Haystack, 0.636) (Needle, 0.575) (Query, 0.684) (Answer, 0.484)
 };
-\legend{RoArk 400M (mean 0.179 on prose)}
+\addplot[fill=roarknavy!85, draw=roarknavy] coordinates {
+  (Haystack, 0.196) (Needle, 0.189) (Query, 0.207) (Answer, 0.176)
+};
+\legend{Ark Dense $g_{\text{proj}}$ (82.7\% within-head var.), RoArk Head Gate (0.179 prose mean)}
 \end{axis}
 \end{tikzpicture}%
 }

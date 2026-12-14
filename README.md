@@ -35,16 +35,18 @@ Replacing `g_proj` with a single learned scalar gate per head (`64×–128×` fe
   <img src="assets/decode_scaling.png" alt="H100 2B 4K-64K CUDA-graph decode throughput and fused kernel training speed vs Ark" width="96%">
 </p>
 
-### Summary Table (400M SlimPajama-627B, 15B tokens, `T=2048`)
+### Summary Table (SlimPajama-627B)
 
-| Model | Params | Val Loss ↓ | LAMBADA acc (ppl ↓) | 5-Avg ↑ | 1× H100 Train |
-| :--- | ---: | ---: | ---: | ---: | ---: |
-| *Ark (published ref.)* | *374.0M* | *—* | *31.5 (46.5)* | *43.2* | *—* |
-| **RoArk** *(flagship)* | **365.4M** | **2.3460** | **32.5 (36.3)** | **44.2** | **71.0k tok/s** (`+0.7%`) |
-| **RoArk-Lite** | **341.8M** | 2.3603 | 30.4 (40.8) | 43.7 | **72.8k tok/s** (`+3.2%`) |
-| Ark (−Gate) | 365.0M | 2.3645 | 31.2 (39.2) | 44.5 | 66.8k tok/s |
+| Scale | Model | Params | Val Loss ↓ | LAMBADA acc (ppl ↓) | 5-Avg ↑ | NIAH-1 (2K/4K) | Train Speed |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **400M** (15B, `T=2K`) | *Ark (published ref.)* | *374.0M* | *—* | *31.5 (46.5)* | *43.2* | *100 / 100* | *—* |
+| **400M** (15B, `T=2K`) | **RoArk** *(flagship)* | **365.4M** | **2.3460** | **32.5 (36.3)** | **44.2** | 100 / 10 | **71.0k** (`+0.7%`, 1× H100) |
+| **400M** (15B, `T=2K`) | **RoArk-Lite** | **341.8M** | 2.3603 | 30.4 (40.8) | 43.7 | 100 / 25 | **72.8k** (`+3.2%`, 1× H100) |
+| **400M** (15B, `T=2K`) | Ark (−Gate) | 365.0M | 2.3645 | 31.2 (39.2) | 44.5 | 100 / 0 | 66.8k (1× H100) |
+| **800M** (32B, `T=4K`) | Ark (ours) | 757.7M | 2.1628 | 35.1 (27.9) | 46.6 | 100 / 100 | 235.1k (8× H100) |
+| **800M** (32B, `T=4K`) | **RoArk** *(flagship)* | **751.5M** | **2.1525** | **37.6 (23.8)** | **46.9** | **100 / 100** | **241.1k** (`+2.5%`, 8× H100) |
 
-*(**800M × 32B SlimPajama (`T=4096`):** `RoArk` (`751.5M`) finishes at **`2.1525`** val loss / **`2.1332`** 2× extrap vs. `Ark` (`757.7M`) `2.1628` / `2.1437` (`−0.0103` nats, `+2.5%` faster training with `6.2M` fewer params). Pure linear-attention generality (`GLA + Head Gate`, `−0.0108` nats) and QK-LoRA ablations are reported in the paper; 800M downstream evals and 2B × 50B runs are underway.)*
+*(Pure linear-attention generality (`GLA + Head Gate`, `−0.0108` nats), mechanistic probing (`82.7%` within-head dense-gate variance on `Ark-800M`), and QK-LoRA ablations are detailed in [paper/main.pdf](paper/main.pdf); Based recall for 800M and 2B × 50B scaling runs are underway.)*
 
 ## Repository Layout
 
