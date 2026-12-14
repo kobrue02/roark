@@ -1,0 +1,64 @@
+% Parameter scaling audit: Dense g_proj overhead vs Scalar Head Valve across 400M / 800M / 2B
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}
+\begin{axis}[
+  name=p1,
+  width=7.4cm,
+  height=5.2cm,
+  ybar=4pt,
+  bar width=14pt,
+  enlarge x limits=0.25,
+  symbolic x coords={400M, 800M, 2B},
+  xtick=data,
+  ylabel={Gate Parameters (Millions)},
+  ymin=0, ymax=295,
+  grid=major,
+  ymajorgrids=true,
+  xmajorgrids=false,
+  grid style={dashed, gray!25},
+  nodes near coords,
+  nodes near coords style={font=\scriptsize\bfseries, anchor=south},
+  legend pos=north west,
+  legend style={font=\scriptsize, draw=gray!40, fill=white, fill opacity=0.92},
+  tick label style={font=\footnotesize},
+  label style={font=\small},
+  title={\small (a) Output Gate Parameter Budget},
+]
+\addplot[fill=roarkred!75, draw=roarkred!90!black] coordinates {(400M, 25.2) (800M, 56.6) (2B, 183.5)};
+\addplot[fill=roarknavy!85, draw=roarknavy] coordinates {(400M, 0.39) (800M, 0.88) (2B, 1.43)};
+\legend{Ark Dense $g_{\text{proj}}$ ($O(d^2)$), RoArk Scalar Valve ($O(dH)$)}
+\end{axis}
+
+\begin{axis}[
+  at={(p1.east)},
+  anchor=west,
+  xshift=2.1cm,
+  width=7.4cm,
+  height=5.2cm,
+  ybar=3pt,
+  bar width=11pt,
+  enlarge x limits=0.25,
+  symbolic x coords={400M, 800M, 2B},
+  xtick=data,
+  ylabel={SwiGLU Width $d_{\text{ff}}$},
+  scaled y ticks=false,
+  ymin=0, ymax=10800,
+  grid=major,
+  ymajorgrids=true,
+  xmajorgrids=false,
+  grid style={dashed, gray!25},
+  nodes near coords,
+  nodes near coords style={font=\tiny, rotate=45, anchor=west, yshift=1pt},
+  legend pos=north west,
+  legend style={font=\scriptsize, draw=gray!40, fill=white, fill opacity=0.92},
+  tick label style={font=\footnotesize},
+  label style={font=\small},
+  title={\small (b) Reinvested SwiGLU Capacity ($\le$ Params)},
+]
+\addplot[fill=arkslate!70, draw=arkslate] coordinates {(400M, 2816) (800M, 4096) (2B, 6912)};
+\addplot[fill=roarknavy!85, draw=roarknavy] coordinates {(400M, 3136) (800M, 4544) (2B, 7744)};
+\addplot[fill=roarkteal!80, draw=roarkteal!90!black] coordinates {(400M, 3200) (800M, 4608) (2B, 7808)};
+\legend{Ark, RoArk (+11--12\%), {RoArk ($-$LoRA, +13\%)}}
+\end{axis}
+\end{tikzpicture}%
+}

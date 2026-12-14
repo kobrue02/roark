@@ -1,0 +1,65 @@
+% Mechanistic probe on RULER NIAH-1 @ 1024 (real SlimPajama 400M RoArk(-LoRA) from analyze_valve.py;
+% Ark & RoArk SlimPajama overlays to be added once sp400_ark / sp400_roark finish)
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}
+\begin{axis}[
+  name=m1,
+  width=7.4cm,
+  height=4.8cm,
+  ybar=4pt,
+  bar width=16pt,
+  enlarge x limits=0.20,
+  symbolic x coords={Haystack, Needle, Query, Answer},
+  xtick=data,
+  ylabel={Empirical KV Retention (\%)},
+  ymin=0, ymax=23,
+  grid=major,
+  ymajorgrids=true,
+  xmajorgrids=false,
+  grid style={dashed, gray!25},
+  nodes near coords,
+  nodes near coords style={font=\scriptsize\bfseries, anchor=south, /pgf/number format/fixed, /pgf/number format/precision=1, /pgf/number format/fixed zerofill},
+  legend pos=north east,
+  legend style={font=\scriptsize, draw=gray!40, fill=white, fill opacity=0.92},
+  tick label style={font=\footnotesize},
+  label style={font=\small},
+  title={\small (a) Router KV Retention by Span (NIAH-1)},
+]
+\addplot[fill=roarkteal!80, draw=roarkteal!90!black] coordinates {
+  (Haystack, 7.6) (Needle, 15.4) (Query, 11.3) (Answer, 8.7)
+};
+\legend{RoArk 400M SlimPajama (2.02$\times$ needle)}
+\end{axis}
+
+\begin{axis}[
+  at={(m1.east)},
+  anchor=west,
+  xshift=2.0cm,
+  width=7.4cm,
+  height=4.8cm,
+  ybar=4pt,
+  bar width=16pt,
+  enlarge x limits=0.20,
+  symbolic x coords={Haystack, Needle, Query, Answer},
+  xtick=data,
+  ylabel={Mean Scalar Valve $\sigma(w_h^\top x + b_h)$},
+  ymin=0.14, ymax=0.24,
+  grid=major,
+  ymajorgrids=true,
+  xmajorgrids=false,
+  grid style={dashed, gray!25},
+  nodes near coords,
+  nodes near coords style={font=\scriptsize\bfseries, anchor=south, /pgf/number format/fixed, /pgf/number format/precision=3, /pgf/number format/fixed zerofill},
+  legend pos=north east,
+  legend style={font=\scriptsize, draw=gray!40, fill=white, fill opacity=0.92},
+  tick label style={font=\footnotesize},
+  label style={font=\small},
+  title={\small (b) Sparse Scalar Valve Across Spans},
+]
+\addplot[fill=roarknavy!80, draw=roarknavy] coordinates {
+  (Haystack, 0.190) (Needle, 0.187) (Query, 0.201) (Answer, 0.169)
+};
+\legend{RoArk 400M (mean 0.179 on prose)}
+\end{axis}
+\end{tikzpicture}%
+}

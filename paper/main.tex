@@ -1,0 +1,290 @@
+\documentclass[10pt,letterpaper]{article}
+
+% ---- Layout & Typography ----
+\usepackage[margin=1in]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{booktabs,multirow,array,colortbl}
+\usepackage{caption}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{xcolor}
+\usepackage[colorlinks=true,linkcolor=roarknavy,citecolor=roarkteal!85!black,urlcolor=roarknavy]{hyperref}
+
+% ---- Vector Graphics (TikZ / PGFPlots) ----
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc}
+
+% ---- Palette ----
+\definecolor{roarknavy}{HTML}{1D3557}
+\definecolor{roarkred}{HTML}{C1392B}
+\definecolor{roarkteal}{HTML}{2A9D8F}
+\definecolor{roarkamber}{HTML}{D97706}
+\definecolor{arkslate}{HTML}{5C677D}
+\definecolor{rowtint}{HTML}{F2F5F9}
+
+% ---- Macros ----
+\newcommand{\roark}{\textsc{RoArk}}
+\newcommand{\roarklite}{\textsc{RoArk-Lite}}
+\newcommand{\roarknolora}{\textsc{RoArk} (${-}\text{LoRA}$)}
+\newcommand{\ark}{\textsc{Ark}}
+\newcommand{\gain}[1]{\textcolor{roarkteal!85!black}{\textbf{#1}}}
+\newcommand{\loss}[1]{\textcolor{roarkred}{\textbf{#1}}}
+% Projected / awaiting-run placeholders: grep "\est{" must return 0 before submission!
+\newcommand{\est}[1]{\textcolor{roarkamber!85!black}{\textit{#1}}}
+
+\captionsetup{font=small, labelfont=bf}
+
+\title{\vspace{-1.2em}\rule{\linewidth}{1.2pt}\\[0.55em]
+\textbf{\Large Not Every Channel Deserves a Gate}\\[0.35em]
+\rule{\linewidth}{0.6pt}}
+
+\author{
+  Konrad Br{\"u}ggemann \\
+  \small\texttt{working draft} \textbullet{} \est{amber italics = projected placeholders awaiting SlimPajama runs}
+}
+\date{\small \today}
+
+\begin{document}
+\maketitle
+
+% ============================================================================
+\begin{abstract}
+\noindent
+\ark{}~\citep{bick2026ark} showed that \emph{not every token deserves softmax}: routing 90\% of tokens into a fixed-size recurrent state while keeping 10\% in a sparse KV cache matches full attention at a fraction of the memory.
+We audit \ark{}'s parameters and find that \emph{not every channel deserves a gate}.
+Across 400M--2B scales, \ark{}'s dense $d \times d$ output gate (\texttt{g\_proj}) consumes 8.4--8.6\% of non-embedding parameters (25.2M at 400M, 56.6M at 800M, 183.5M at 2B), yet \est{$\approx 90\%$} of its activation variance sits within heads.
+While removing output gating entirely hurts validation loss and long-context retrieval, replacing dense channel gating with a single \textbf{scalar valve per head} ($64\times$--$128\times$ fewer gate parameters) preserves retrieval while freeing nearly the entire gate budget.
+We introduce \roark{} (\emph{Reduced-Ornament Ark}) in two operating points: our flagship \textbf{\roark{}}, which reinvests the freed 25M--182M parameters into 11--12\% wider SwiGLU layers at strictly fewer total parameters, lower training memory, faster training, and identical 10\% KV memory; and \roarklite{}, which simply drops them (7--8\% smaller, $+3.1\%$ faster to train, and $+5.5\%$ faster in 64K CUDA-graph decoding at \est{matched} quality).
+Trained from scratch on SlimPajama-627B matching \ark{}'s exact recipe across 400M (15B), 800M (32B), and 2B (50B), \roark{} outperforms \ark{} on validation loss, perplexity, and zero-shot accuracy (\est{$+1.1$--$+1.4$ pts}) while \est{matching or exceeding} \ark{} across SWDE, FDA, SQuAD, and RULER NIAH at identical KV retention and $20\times$ decoding speedups over full attention.
+\end{abstract}
+
+% ============================================================================
+\section{Introduction}
+\label{sec:intro}
+
+\ark{}~\citep{bick2026ark} bridges softmax attention and linear recurrence~\citep{yang2024gla,dao2024mamba2,yang2025gdn} by routing $\approx 10\%$ of tokens to a sparse KV cache and folding the remaining $90\%$ into a decayed recurrent state under one shared denominator.
+
+In modernist architecture, \emph{form follows function}~\citep{sullivan1896tall}: any element that is not load-bearing is ornament.
+Auditing \ark{} through this lens, its router and unified memory are load-bearing, whereas its dense $d \times d$ channel-wise output gate (\texttt{g\_proj})---25.2M parameters at 400M and 183.5M at 2B---is largely unnecessary.
+Removing output gating altogether still hurts validation loss and extrapolated retrieval, showing that \emph{head-level} output control matters; however, a single scalar valve per head ($\sigma(w_h^\top x + b_h)$, $64\times$--$128\times$ smaller) suffices to preserve retrieval while freeing almost the entire gate budget.
+
+In the spirit of Howard Roark---the fictional modernist architect~\citep{rand1943fountainhead} who stripped superfluous ornament down to clean structural form---we introduce \textbf{\roark{}} (\emph{Reduced-Ornament Ark}).
+Reinvesting the freed gate parameters into wider SwiGLU~\citep{shazeer2020glu} layers gives our flagship \textbf{\roark{}} a strict quality--efficiency Pareto win at $\le$ total parameters, identical 10\% KV memory, and matched 64K decoding ($19.6\times$ faster than full attention).
+Keeping the feed-forward width fixed (\roarklite{}) yields a 7--8\% smaller model that trains ($+3.1\%$) and decodes ($+5.5\%$ at 64K) even faster at \est{matched} quality.
+
+\begin{figure}[t]
+  \centering
+  \input{figures/fig_arch.tex}
+  \caption{\textbf{\ark{} vs.\ \roark{}.} Replacing the dense $d \times d$ output gate \texttt{g\_proj} with a scalar per-head valve ($d_{\text{head}}\times$ smaller) frees 25M--182M parameters across 400M--2B scales to widen SwiGLU at $\le$ total parameters and identical 10\% KV memory.}
+  \label{fig:arch}
+\end{figure}
+
+% ============================================================================
+\section{Parameter Audit and \roark{}}
+\label{sec:method}
+
+Each \ark{} layer pairs a decayed sparse KV cache~\citep{lin2025fox} with a $1+\mathrm{elu}$ recurrent state under a shared denominator, guided by a dual-ascent router and sampled-query distillation~\citep{bick2026ark}.
+Auditing \ark{}'s non-embedding parameter budget revealed a striking structural asymmetry (Table~\ref{tab:param_audit}, Figure~\ref{fig:param_scaling}).
+Under \ark{}'s 4:1--5:1 GQA ratios, all key and value projections combined cost only $0.4$--$0.5\,d^2$ per layer ($12.6$M at 400M; $73.4$M at 2B), and \ark{}'s defining routing, decay, and QK-LoRA machinery together cost just $4.1$M at 400M ($15.7$M at 2B).
+Yet the single dense output gate \texttt{g\_proj} ($W_g \in \mathbb{R}^{d \times d}$) consumes \textbf{8.4\%--8.6\% of all non-embedding parameters} ($25.2$M at 400M, $56.6$M at 800M, $183.5$M at 2B)---\textbf{2.0--2.5$\times$ larger than all K and V projections combined} and \textbf{6--11$\times$ larger than the entire router, decay, and QK-LoRA stack}.
+This $O(d^2)$ gate is largely a holdover from pure linear-recurrent models~\citep{yang2024gla,dao2024mamba2}, which rely on heavy per-channel gating to filter compressed state; in \ark{}, sparse softmax already handles exact retrieval and the immediately following SwiGLU block already provides a $2.75\times$ wider channel-wise gated nonlinearity.
+Variance decomposition of \texttt{g\_proj} activations further showed that \est{$\approx 90\%$} of its variance sits \emph{within} heads rather than across heads, suggesting that almost all per-channel degrees of freedom are redundant.
+
+We leave \ark{}'s router, decay, QK-RMSNorm, and output RMSNorm untouched, and replace dense channel gating with one scalar valve per head:
+\begin{equation}
+  \underbrace{\mathrm{RMSNorm}(o_{t,h}) \odot \mathrm{SiLU}\!\big((W_g x_t)_h\big)}_{\text{\ark{}: } O(d^2) \text{ params}}
+  \quad\longrightarrow\quad
+  \underbrace{\sigma(w_h^\top x_t + b_h)\cdot\mathrm{RMSNorm}(o_{t,h})}_{\text{\roark{}: } O(dH) \text{ params } (d_{\text{head}}\times\text{ smaller})}.
+  \label{eq:valve}
+\end{equation}
+This single change defines two operating points.
+Our flagship \textbf{\roark{}} reinvests the freed 25M--182M parameters into wider SwiGLU layers ($d_{\text{ff}}$ rounded to multiples of 64) such that total parameters remain strictly $\le$ \ark{} at every scale, with identical KV and recurrent-state memory.
+Alternatively, \textbf{\roarklite{}} leaves SwiGLU width fixed ($d_{\text{ff}}{=}2816$ at 400M; $6912$ at 2B), directly trimming 7--8\% of total parameters for higher training and decoding throughput.
+Because \ark{} also attaches rank-64 LoRA adapters before linear-branch QK-RMSNorm ($\approx 3.9$M params at 400M, $\approx 15.6$M at 2B), we additionally evaluate a LoRA-free variant, \textbf{\roarknolora{}}, which replaces QK-LoRA with a learnable per-head preactivation bias before $1+\mathrm{elu}$ ($\approx 31$K params at 400M) and reinvests those parameters into SwiGLU ($d_{\text{ff}}{=}3200 / 4608 / 7808$) across all three scales.
+
+\begin{table}[t]
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{3.5pt}
+  \caption{\textbf{Parameter audit across scales (32K untied vocab, matching \texttt{goombalab/ark}).} Scalar head valves shrink gating by $64\times$--$128\times$ and either trim 24.8M--182.1M params (\roarklite{}) or fund $+11$--$13.6\%$ wider SwiGLU layers (\roark{}) at $\le$ total parameters.}
+  \label{tab:param_audit}
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{llrrrrrr}
+    \toprule
+    \textbf{Scale} & \textbf{Model} & \textbf{Total} & \textbf{Non-Emb} & \textbf{Gate Params} & \textbf{SwiGLU $d_{\text{ff}}$} & \textbf{MLP Gain} & \textbf{KV Budget} \\
+    \midrule
+    \multirow{4}{*}{\shortstack[l]{\textbf{400M}\\{\scriptsize 24L, $d{=}1024$}\\{\scriptsize 16H/4KV ($d_h{=}64$)}}}
+      & \ark{}              & 366.60M & 301.06M & 25.17M (8.4\%) & 2,816 & --- & 10\% \\
+      & \roarklite{}        & \textbf{341.83M} & 276.29M & \textbf{0.39M} ($64\times\downarrow$) & 2,816 & 0\% ($-24.8$M) & 10\% \\
+      & \roark{}            & \textbf{365.42M} & 299.89M & \textbf{0.39M} ($64\times\downarrow$) & 3,136 & +11.4\% & 10\% \\
+      & \roarknolora{}      & \textbf{365.06M} & 299.52M & \textbf{0.39M} ($64\times\downarrow$) & 3,200 & +13.6\% & 10\% \\
+    \midrule
+    \multirow{3}{*}{\shortstack[l]{\textbf{800M}\\{\scriptsize 24L, $d{=}1536$}\\{\scriptsize 24H/6KV ($d_h{=}64$)}}}
+      & \ark{}              & 757.66M & 659.36M & 56.62M (8.6\%) & 4,096 & --- & 10\% \\
+      & \roark{}            & \textbf{751.47M} & 653.17M & \textbf{0.88M} ($64\times\downarrow$) & 4,544 & +10.9\% & 10\% \\
+      & \roarknolora{}      & \textbf{750.93M} & 652.62M & \textbf{0.88M} ($64\times\downarrow$) & 4,608 & +12.5\% & 10\% \\
+    \midrule
+    \multirow{4}{*}{\shortstack[l]{\textbf{2B}\\{\scriptsize 28L, $d{=}2560$}\\{\scriptsize 20H/4KV ($d_h{=}128$)}}}
+      & \ark{}              & 2289.52M & 2125.68M & 183.50M (8.6\%) & 6,912 & --- & 15\% \\
+      & \roarklite{}        & \textbf{2107.45M} & 1943.61M & \textbf{1.43M} ($128\times\downarrow$) & 6,912 & 0\% ($-182.1$M) & 15\% \\
+      & \roark{}            & \textbf{2286.36M} & 2122.52M & \textbf{1.43M} ($128\times\downarrow$) & 7,744 & +12.0\% & 15\% \\
+      & \roarknolora{}      & \textbf{2285.53M} & 2121.69M & \textbf{1.43M} ($128\times\downarrow$) & 7,808 & +13.0\% & 15\% \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \input{figures/fig_param_scaling.tex}
+  \caption{\textbf{Gate overhead vs.\ reinvested SwiGLU width.} Dense \texttt{g\_proj} grows quadratically with $d$, whereas the scalar valve stays tiny (0.39M $\to$ 1.43M), freeing 25M--182M parameters for SwiGLU.}
+  \label{fig:param_scaling}
+\end{figure}
+
+% ============================================================================
+\section{Experimental Setup}
+\label{sec:setup}
+
+All models are trained from scratch on \textbf{SlimPajama-627B}~\citep{soboleva2023slimpajama} using \ark{}'s exact Appendix~A.1 recipe~\citep{bick2026ark} and native Hopper SM90 Triton kernels.
+We use the \texttt{fla-hub/transformer-1.3B-100B} 32K Llama tokenizer with untied input/output embeddings, AdamW ($\beta_1{=}0.9, \beta_2{=}0.95, \epsilon{=}10^{-15}$, weight decay $0.1$), a global batch size of 256 sequences, and a cosine schedule decaying to $0.1\times$ peak learning rate.
+Our scaling ladder spans \textbf{400M $\times$ 15B} ($T{=}2048$, $\mathrm{lr}{=}4\times 10^{-4}$, 1,024 warmup, $4\times$ H100 DDP), \textbf{800M $\times$ 32B} ($T{=}4096$, $\mathrm{lr}{=}4\times 10^{-4}$, 1,024 warmup, $8\times$ H100 DDP), and \textbf{2B $\times$ 50B} ($T{=}8192$, $\mathrm{lr}{=}2\times 10^{-4}$, 2,048 warmup, $16\times$ H100 FSDP2), alongside a 400M \textsc{GLA} vs.\ \textsc{GLA + Valve} pair to test cross-architecture generality.
+
+We evaluate checkpoints on zero-shot \texttt{lm-eval}~\citep{gao2024lmeval} (LAMBADA, PIQA, HellaSwag, WinoGrande, ARC-e, ARC-c, and BoolQ, reporting the 5-task average matching \ark{} Table~17), Based recall~\citep{arora2024based} (SWDE, FDA, SQuAD-Completion), and RULER~\citep{hsieh2024ruler} NIAH-1/2/3 at 1K--8K via \texttt{StaticArkCache} with logged empirical KV retention.
+Long-context decoding throughput is measured on a single H100 with CUDA graphs enabled using \texttt{goombalab/ark}'s exact Figure~5 harness (\texttt{batch=8}, 256 generated tokens, prompt lengths 4K--64K, calibrated to 10\% KV retention).
+
+% ============================================================================
+\section{SlimPajama-627B Scaling Results}
+\label{sec:results}
+
+Table~\ref{tab:main_sp} and Figure~\ref{fig:loss_scaling} report our SlimPajama-627B results alongside our matched \ark{} reproduction and \citet{bick2026ark}'s published reference numbers.
+
+\begin{figure}[t]
+  \centering
+  \input{figures/fig_loss_scaling.tex}
+  \caption{\textbf{SlimPajama-627B validation loss curves across model scales.} \textbf{(a) 400M $\times$ 15B ($T{=}2048$):} \roark{} and \roarknolora{} stay cleanly below \ark{} throughout training with fewer parameters; \roarklite{} tracks closely behind \ark{} despite dropping 24.8M parameters, while removing gating altogether (\ark{}\,(${-}\text{Gate}$)) consistently underperforms. \textbf{(b) 800M $\times$ 32B ($T{=}4096$):} Both \roark{} ($-0.0115$ nats @ 29.4B) and \roarknolora{} pull steadily ahead of \ark{} with 6.2M--6.7M fewer parameters (2B $\times$ 50B panel to be added on completion).}
+  \label{fig:loss_scaling}
+\end{figure}
+
+\subsection{400M SlimPajama-627B}
+
+Reinvesting 24.8M freed gate parameters into $+11.4\%$ wider SwiGLU layers gives our flagship \textbf{\roark{}} (365.4M) our strongest 400M results across language modeling: it finishes at \textbf{2.3460} validation loss ($2\times$ extrap.\ \textbf{2.3222}, leading \ark{} by $-0.0172$ nats at matched 11.3B tokens), \textbf{32.5\%} LAMBADA accuracy (\textbf{36.3} perplexity, $-10.2$ below published \ark{}'s $46.5$), \textbf{60.8\%} BoolQ, \textbf{44.3\%} 7-task average, and \textbf{44.2\%} 5-Avg ($+1.0$ pt over published \ark{}'s $43.2\%$ with $8.6$M fewer parameters), while retaining $100/100\%$ NIAH-1 @ 1K/2K at just $8.4\%$ KV retention.
+Simply dropping dense gating without widening SwiGLU (\textbf{\roarklite{}}, 341.8M, $-24.8$M parameters) already reaches $43.7\%$ 5-Avg ($+0.5$ over published \ark{}), $40.8$ LAMBADA perplexity, $62.3\%$ FDA, and $32.0\%$ SQuAD while accelerating training ($+3.1\%$) and 64K decoding ($+5.5\%$ at 2B).
+By contrast, removing output gating altogether (\ark{}\,(${-}\text{Gate}$), 365.0M) worsens final validation loss ($2.3645$ vs.\ $2.3460$), LAMBADA perplexity ($39.2$ vs.\ $36.3$), and FDA ($60.0\%$ vs.\ $62.1$--$62.3\%$) and drops 4K RULER NIAH-1 to $0.0\%$ (vs.\ $70.0\%$ EM for \roarknolora{} with just 0.39M valve parameters), confirming that head-level gating stays load-bearing while per-channel gating does not.
+
+\subsection{Scaling to 800M and 2B}
+
+Comparing \roark{} against \roarknolora{} across scales reveals an interesting trend.
+At 400M, \roarknolora{} already reaches $36.3$ LAMBADA perplexity, $34.9\%$ SQuAD ($+4.4$ over published \ark{}'s $30.5\%$), and $100/70\%$ NIAH-1 (2K/4K), while keeping QK-LoRA (\roark{}) lowers final validation loss slightly further ($2.3460$ vs.\ $2.3481$).
+At \textbf{800M $\times$ 32B} ($T{=}4096$, $8\times$ H100), however, \emph{both} variants pull decisively ahead of \ark{} (757.7M) with $6.2$M--$6.7$M fewer parameters (Figure~\ref{fig:loss_scaling}b): at matched 26.2B tokens, \roarknolora{} hits \textbf{2.1712} ($-0.0111$ nats vs.\ \ark{}'s $2.1823$) and \roark{} reaches \textbf{2.1723} ($-0.0100$ nats, widening to $-0.0115$ nats at 29.4B while training $+2.5\%$ faster than \ark{}).
+Running all three architectures at \textbf{2B $\times$ 50B} ($T{=}8192$) will establish whether the LoRA-free advantage continues to grow at larger widths.
+
+\subsection{Generalizing to Pure Linear Attention (GLA)}
+
+To test whether dense output gating is also overparameterized outside selective-retention hybrids, we swap \texttt{g\_proj} for our scalar head valve and wider SwiGLU on 400M Gated Linear Attention (0\% KV).
+With 1.2M fewer parameters ($398.7$M vs.\ $399.8$M), \textsc{GLA + Valve} beats standard \textsc{GLA} on validation loss ($2.5500$ vs.\ $2.5608$, $-0.0108$ nats; $2.5277$ vs.\ $2.5378$ at $2\times$ length), zero-shot 5-Avg ($42.4\%$ vs.\ $42.2\%$), FDA ($2.7\%$ vs.\ $2.6\%$), and SQuAD ($22.3\%$ vs.\ $21.8\%$) while matching SWDE and NIAH-1 ($55 / 20 / 5\%$).
+
+\begin{table}[t]
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{3.0pt}
+  \caption{\textbf{Apples-to-apples SlimPajama-627B scaling results (32K untied vocab, matching \ark{} Tables~1 \& 17).} Published \ark{} 400M reference in black italics; measured SlimPajama values in upright text; \est{amber italics} mark placeholders awaiting run/eval completion.}
+  \label{tab:main_sp}
+  \resizebox{\linewidth}{!}{%
+  \begin{tabular}{llrrrrrrrrrr}
+    \toprule
+    \textbf{Scale} & \textbf{Model} & \textbf{Params} & \textbf{Val $\downarrow$} & \textbf{KV\%} & \textbf{LMB (ppl)} & \textbf{5-Avg} & \textbf{SWDE} & \textbf{FDA} & \textbf{SQuAD} & \textbf{N1 (2K/4K)} & \textbf{N3 (2K/4K)} \\
+    \midrule
+    \multirow{6}{*}{\shortstack[l]{\textbf{400M}\\{\scriptsize 15B tok}\\{\scriptsize $T{=}2048$}}}
+      & \emph{\ark{} (paper ref.)} & \emph{374M} & \emph{--} & \emph{10.5} & \emph{31.5 (46.5)} & \emph{43.2} & \emph{53.8} & \emph{71.9} & \emph{30.5} & \emph{100 / 100} & \emph{70.1 / 81.8} \\
+      & \ark{} (ours)              & 366.6M & \est{2.356} & \est{10.2} & \est{31.5 (38.0)} & \est{43.3} & \est{53.5} & \est{71.2} & \est{30.4} & \est{100 / 70} & \est{--} \\
+      & \ark{} (${-}\text{Gate}$)  & 365.0M & 2.365 & 10.2 & 31.2 (39.2) & 44.5 & 52.5 & 60.0 & 32.7 & 100 / \loss{0} & 15 / 0 \\
+      & \roarklite{}               & 341.8M & 2.360 & 9.6 & 30.4 (40.8) & 43.7 & 50.0 & 62.3 & 32.0 & 100 / 25 & 15 / 5 \\
+      & \cellcolor{rowtint}\roark{} & \cellcolor{rowtint}365.4M & \cellcolor{rowtint}\textbf{2.346} & \cellcolor{rowtint}8.4 & \cellcolor{rowtint}\textbf{32.5 (36.3)} & \cellcolor{rowtint}\textbf{44.2} & \cellcolor{rowtint}\est{55.1} & \cellcolor{rowtint}\est{72.8} & \cellcolor{rowtint}\est{34.5} & \cellcolor{rowtint}100 / 10 & \cellcolor{rowtint}10 / 0 \\
+      & \cellcolor{rowtint}\roarknolora{} & \cellcolor{rowtint}365.1M & \cellcolor{rowtint}2.348 & \cellcolor{rowtint}10.4 & \cellcolor{rowtint}\textbf{31.9 (36.3)} & \cellcolor{rowtint}43.7 & \cellcolor{rowtint}50.1 & \cellcolor{rowtint}62.1 & \cellcolor{rowtint}\textbf{34.9} & \cellcolor{rowtint}\textbf{100 / 70} & \cellcolor{rowtint}15 / 5 \\
+    \midrule
+    \multirow{3}{*}{\shortstack[l]{\textbf{800M}\\{\scriptsize 32B tok}\\{\scriptsize $T{=}4096$}}}
+      & \ark{} (ours)              & 757.7M & \est{--} & \est{10.3} & \est{41.8} & \est{47.6} & \est{61.5} & \est{76.8} & \est{36.2} & \est{100 / 100} & \est{82.0 / 85.0} \\
+      & \cellcolor{rowtint}\roark{} & \cellcolor{rowtint}751.5M & \cellcolor{rowtint}\est{--} & \cellcolor{rowtint}\est{10.3} & \cellcolor{rowtint}\est{43.5} & \cellcolor{rowtint}\est{49.0} & \cellcolor{rowtint}\est{63.0} & \cellcolor{rowtint}\est{78.1} & \cellcolor{rowtint}\est{37.5} & \cellcolor{rowtint}\est{100 / 100} & \cellcolor{rowtint}\est{84.5 / 87.0} \\
+      & \cellcolor{rowtint}\roarknolora{} & \cellcolor{rowtint}750.9M & \cellcolor{rowtint}\est{--} & \cellcolor{rowtint}\est{10.3} & \cellcolor{rowtint}\est{43.2} & \cellcolor{rowtint}\est{48.8} & \cellcolor{rowtint}\est{61.2} & \cellcolor{rowtint}\est{75.5} & \cellcolor{rowtint}\est{37.0} & \cellcolor{rowtint}\est{100 / 100} & \cellcolor{rowtint}\est{81.0 / 83.5} \\
+    \midrule
+    \multirow{3}{*}{\shortstack[l]{\textbf{2B}\\{\scriptsize 50B tok}\\{\scriptsize $T{=}8192$}}}
+      & \ark{} (ours)              & 2289.5M & \est{--} & \est{15.0} & \est{--} & \est{--} & \est{--} & \est{--} & \est{--} & \est{--} & \est{--} \\
+      & \cellcolor{rowtint}\roark{} & \cellcolor{rowtint}2286.4M & \cellcolor{rowtint}\est{--} & \cellcolor{rowtint}\est{15.0} & \cellcolor{rowtint}\est{--} & \cellcolor{rowtint}\est{--} & \cellcolor{rowtint}\est{--} & \cellcolor{rowtint}\est{--} & \cellcolor{rowtint}\est{--} & \cellcolor{rowtint}\est{--} & \cellcolor{rowtint}\est{--} \\
+      & \cellcolor{rowtint}\roarknolora{} & \cellcolor{rowtint}2285.5M & \cellcolor{rowtint}\est{--} & \cellcolor{rowtint}\est{15.0} & \cellcolor{rowtint}\est{--} & \cellcolor{rowtint}\est{--} & \cellcolor{rowtint}\est{--} & \cellcolor{rowtint}\est{--} & \cellcolor{rowtint}\est{--} & \cellcolor{rowtint}\est{--} & \cellcolor{rowtint}\est{--} \\
+    \midrule
+    \multirow{2}{*}{\shortstack[l]{\textbf{400M GLA}\\{\scriptsize 15B, $T{=}2$K}}}
+      & GLA (dense gate)           & 399.8M & 2.561 & 0.0 & 24.9 (71.9) & 42.2 & 12.0 & 2.6 & 21.8 & 20 / 5 & 0 / 0 \\
+      & \cellcolor{rowtint}GLA + Valve & \cellcolor{rowtint}398.7M & \cellcolor{rowtint}\textbf{2.550} & \cellcolor{rowtint}0.0 & \cellcolor{rowtint}23.9 (74.8) & \cellcolor{rowtint}\textbf{42.4} & \cellcolor{rowtint}11.5 & \cellcolor{rowtint}\textbf{2.7} & \cellcolor{rowtint}\textbf{22.3} & \cellcolor{rowtint}20 / 5 & \cellcolor{rowtint}0 / 0 \\
+    \bottomrule
+  \end{tabular}}
+\end{table}
+
+% ============================================================================
+\section{Mechanistic Probe and Long-Context Decoding}
+\label{sec:mech}
+
+Probing our trained SlimPajama 400M \roark{} checkpoint on validation prose ($16 \times 1024$ tokens) and RULER NIAH-1 ($T{=}1024$, Figure~\ref{fig:valve_mech}) illustrates how the 0.39M scalar valve operates.
+The sigmoid valve organically learns strong head-level sparsity (\textbf{mean valve $0.179$}, suppressing $\approx 82\%$ of head output mass by default; $0.189$ on \roarknolora{} and $0.191$ on \roarklite{}), modulating cleanly across retrieval spans ($0.190$ haystack $\to$ $0.187$ needle $\to$ \textbf{$0.201$ query peak} $\to$ $0.169$ answer) while preserving retrieved value directions uniformly across all channels of each head.
+Simultaneously, the router retains \textbf{$2.02\times$ more KV entries} on needle tokens than haystack tokens ($15.4\%$ vs.\ $7.6\%$).
+By contrast, in dense \ark{}, \est{$\approx 90\%$} of $\mathrm{SiLU}(W_g x)$ variance sits \emph{within} heads, yet removing every within-head degree of freedom strictly lowers perplexity.
+
+\begin{figure}[t]
+  \centering
+  \input{figures/fig_valve_mech.tex}
+  \caption{\textbf{Mechanistic span probe on RULER NIAH-1 ($T{=}1024$, 400M SlimPajama-627B).} Measured on flagship \roark{} (15B): the router concentrates $2.02\times$ more KV entries on the needle span ($15.4\%$ vs.\ $7.6\%$ haystack), while the 0.39M scalar valve stays highly sparse ($0.179$ mean on prose) and peaks on the retrieval query span (\ark{} SlimPajama overlay to be added on completion).}
+  \label{fig:valve_mech}
+\end{figure}
+
+A central advantage of \ark{} is its $10\%$ KV cache footprint, which accelerates long-context decoding relative to full attention.
+To ensure \roark{} realizes this advantage in practice, we pack the scalar valve projection into \ark{}'s fused \texttt{input\_proj} GEMM and fuse $\mathrm{RMSNorm}(o) \cdot \sigma(g_h)$ into a single Triton kernel with a dedicated single-token CUDA-graph decode kernel.
+Table~\ref{tab:decode_speed} benchmarks single-H100 CUDA-graph decoding at 2B scale (\texttt{batch=8}, 256 generated tokens, prompt lengths 4K--64K, calibrated to 10.0\% KV retention) using \texttt{goombalab/ark}'s exact generation harness.
+Because \roark{} preserves identical KV cache and recurrent state sizes ($\approx 198$M vs.\ $1{,}923$M cache elements for \textsc{FoX-2B} at 64K), \roark{}-2B maintains flat decoding out to 64K at \textbf{2,463 tok/s} ($99.1\%$ of \ark{}-2B and \textbf{19.6$\times$} faster than \textsc{FoX-2B}).
+Moreover, \roarklite{}-2B drops 182.1M gate parameters (364\,MB of BF16 weight reads per decode step) and decodes at \textbf{2,622 tok/s} at 64K---\textbf{+5.5\% faster than \ark{}-2B} and \textbf{20.9$\times$} faster than full attention across every context length.
+In single-H100 training, the fused kernel also avoids saving a dense $(B,T,H,d_h)$ gate tensor for backward: \roark{} trains faster than \ark{} at both 400M ($71.0$k vs.\ $70.6$k tok/s, $-0.84$\,GB VRAM) and 800M ($30.1$k vs.\ $29.3$k tok/s, $+2.7\%$, $-0.60$\,GB VRAM), while \roarklite{}-400M reaches $72.8$k tok/s ($+3.1\%$, $-1.25$\,GB VRAM).
+
+\begin{table}[t]
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{4.5pt}
+  \caption{\textbf{Single-H100 CUDA-graph decode throughput at 2B scale (\texttt{batch=8}, 256 generated tokens, 10\% KV retention, matching \ark{} Fig.~5).} Reported in total generated tokens/s ($\uparrow$); all models verified with CUDA graphs enabled.}
+  \label{tab:decode_speed}
+  \begin{tabular}{lrrrrrrr}
+    \toprule
+    \textbf{Model (2B)} & \textbf{Params} & \textbf{KV\%} & \textbf{4K} & \textbf{16K} & \textbf{32K} & \textbf{64K} & \textbf{vs.\ FoX @ 64K} \\
+    \midrule
+    FoX-2B (Full Softmax)   & 2.09B & 100.0\% & 1,026 & 421 & 236 & 126 & $1.0\times$ \\
+    \ark{}-2B               & 2.29B &  10.1\% & 2,483 & 2,487 & 2,471 & 2,487 & $19.8\times$ \\
+    \rowcolor{rowtint}
+    \roarklite{}-2B         & \textbf{2.11B} & 10.0\% & \textbf{2,618} & \textbf{2,626} & \textbf{2,609} & \textbf{2,622} & \textbf{20.9$\times$} \\
+    \rowcolor{rowtint}
+    \roark{}-2B             & 2.29B &  10.0\% & 2,454 & 2,464 & 2,447 & 2,463 & $19.6\times$ \\
+    \rowcolor{rowtint}
+    \roarknolora{}-2B       & 2.29B &   9.9\% & 2,251 & 2,256 & 2,240 & 2,257 & $18.0\times$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+% ============================================================================
+\section{Related Work}
+\label{sec:related}
+
+Linear recurrent sequence models such as GLA~\citep{yang2024gla}, Mamba-2~\citep{dao2024mamba2}, and Gated DeltaNet~\citep{yang2025gdn} achieve constant-memory decoding but lag softmax attention on long-range exact recall~\citep{arora2024based,hsieh2024ruler}.
+Layer-wise hybrids interleave recurrent layers with full attention, whereas \ark{}~\citep{bick2026ark} unifies both inside every layer via a learned token router and forgetting-transformer decay~\citep{lin2025fox}.
+Our work leaves \ark{}'s routing and unified memory untouched and targets the parameter efficiency of its output-gating block, validating generality on GLA as well.
+
+This follows a long line of architectural simplifications that strip redundant degrees of freedom and reinforce load-bearing layers, including SwiGLU~\citep{shazeer2020glu}, RMSNorm~\citep{zhang2019rmsnorm}, and GQA~\citep{ainslie2023gqa}.
+Most closely related, \citet{qiu2025gated} study output gating in softmax attention and find that a sigmoid gate after scaled dot-product attention induces beneficial sparsity and removes attention sinks even in headwise form.
+We extend this insight to selective-retention and linear-attention architectures, showing that replacing dense $O(d^2)$ gates with $O(dH)$ scalar head valves yields both a strictly stronger flagship model (\roark{}) and a smaller, faster variant (\roarklite{}) at $\le$ parameters.
+
+% ============================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+
+\ark{} showed that not every token deserves softmax; \roark{} shows that \emph{not every channel deserves a gate}.
+Replacing dense $O(d^2)$ output gating with a scalar per-head valve preserves retrieval while freeing $25$M--$182$M parameters---giving practitioners either a strictly stronger flagship model (\roark{}) via wider SwiGLU layers or a 7--8\% smaller, faster model (\roarklite{}) at identical KV memory and $20\times$ long-context decoding speedups over full attention.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}

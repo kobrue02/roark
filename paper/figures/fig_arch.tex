@@ -1,0 +1,108 @@
+% Side-by-side TikZ architectural comparison: Vanilla Ark vs. RoArk
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={
+    draw=arkslate!75, rounded corners=3pt, minimum height=0.82cm,
+    align=center, inner xsep=6pt, inner ysep=4pt, fill=white, line width=0.65pt
+  },
+  ornament/.style={
+    draw=roarkred!85, fill=roarkred!8, rounded corners=3pt, minimum height=0.82cm,
+    align=center, inner xsep=6pt, inner ysep=4pt, line width=0.85pt, dashed
+  },
+  valve/.style={
+    draw=roarknavy, fill=roarknavy!10, rounded corners=3pt, minimum height=0.82cm,
+    align=center, inner xsep=6pt, inner ysep=4pt, line width=0.85pt
+  },
+  ffn/.style={
+    draw=roarkteal!90!black, fill=roarkteal!12, rounded corners=3pt, minimum height=0.92cm,
+    align=center, inner xsep=6pt, inner ysep=4pt, line width=0.95pt
+  },
+  arr/.style={-{Stealth[length=5pt]}, line width=0.75pt, draw=arkslate!85},
+  panel/.style={draw=arkslate!35, rounded corners=5pt, inner sep=10pt, fill=arkslate!3}
+]
+
+% ======================== LEFT PANEL: Vanilla Ark ========================
+\node[font=\small\bfseries, text=arkslate!90!black] (tL) at (0, 6.05)
+  {Ark (366.6M @ 400M)};
+
+\node[box, minimum width=6.3cm] (xL) at (0, 5.15)
+  {Hidden State $x \in \mathbb{R}^{d}$};
+
+\node[box, minimum width=3.0cm] (qkvL) at (-1.65, 3.70)
+  {QKV + Router\\[1pt]{\scriptsize + QK-LoRA ($r{=}64$)}};
+
+\node[ornament, minimum width=2.8cm] (gL) at (1.75, 3.70)
+  {\textbf{Dense Gate $g_{\text{proj}}$}\\[1pt]{\scriptsize $\mathbb{R}^{d \to d}$ (\textbf{25.2M})}};
+
+\node[box, minimum width=3.0cm] (mixL) at (-1.65, 2.25)
+  {Unified Ark Mixer\\[1pt]{\scriptsize 10\% KV + 90\% Rec.}};
+
+\node[ornament, minimum width=6.3cm] (onL) at (0, 0.80)
+  {$\mathrm{RMSNorm}(o) \odot \mathrm{SiLU}(W_g x)$\\[1pt]{\scriptsize $d$ gates/tok $\cdot$ 90.5\% within-head var.}};
+
+\node[box, minimum width=6.3cm, minimum height=0.68cm] (oL) at (0, -0.52)
+  {Output Projection $W_o$ + Residual};
+
+\node[box, minimum width=6.3cm, minimum height=0.92cm] (mlpL) at (0, -1.85)
+  {SwiGLU FFN ($d_{\text{ff}} = 2816$)\\[1pt]{\scriptsize baseline feed-forward width}};
+
+% Left arrows (zero crossings!)
+\draw[arr] (xL.south) -- ++(0, -0.25) -| (qkvL.north);
+\draw[arr] (xL.south) -- ++(0, -0.25) -| (gL.north);
+\draw[arr] (qkvL.south) -- (mixL.north);
+\draw[arr] (mixL.south) -- (mixL.south |- onL.north);
+\draw[arr, draw=roarkred!85] (gL.south) -- (gL.south |- onL.north)
+  node[midway, right, font=\scriptsize, text=roarkred!85] {$W_g x$};
+\draw[arr] (onL.south) -- (oL.north);
+\draw[arr] (oL.south) -- (mlpL.north);
+
+% ======================== CENTER CALLOUT ========================
+\node[align=center, font=\scriptsize\bfseries, text=roarknavy, fill=white,
+      draw=roarknavy!35, rounded corners=4pt, inner sep=5pt, line width=0.6pt]
+  (mid) at (4.95, 2.05)
+  {Strip $O(d^2)$\\ornament\\[4pt]{\large$\Longrightarrow$}\\[4pt]Reinforce\\SwiGLU};
+
+% ======================== RIGHT PANEL: RoArk ========================
+\node[font=\small\bfseries, text=roarknavy] (tR) at (9.90, 6.05)
+  {RoArk ($\le$365.4M @ 400M)};
+
+\node[box, minimum width=6.3cm] (xR) at (9.90, 5.15)
+  {Hidden State $x \in \mathbb{R}^{d}$};
+
+\node[box, minimum width=3.0cm] (qkvR) at (8.25, 3.70)
+  {QKV + Router\\[1pt]{\scriptsize LoRA or \texttt{lin\_qk\_bias}}};
+
+\node[valve, minimum width=2.8cm] (gR) at (11.65, 3.70)
+  {\textbf{Scalar Valve}\\[1pt]{\scriptsize $\mathbb{R}^{d \to H}$ (\textbf{0.39M}, $64{\times}\downarrow$)}};
+
+\node[box, minimum width=3.0cm] (mixR) at (8.25, 2.25)
+  {Unified Ark Mixer\\[1pt]{\scriptsize 10\% KV + 90\% Rec.}};
+
+\node[valve, minimum width=6.3cm] (onR) at (9.90, 0.80)
+  {$\mathrm{RMSNorm}(o_h) \cdot \sigma(w_h^\top x + b_h)$\\[1pt]{\scriptsize 1 scalar/head $\cdot$ preserves retrieval}};
+
+\node[box, minimum width=6.3cm, minimum height=0.68cm] (oR) at (9.90, -0.52)
+  {Output Projection $W_o$ + Residual};
+
+\node[ffn, minimum width=6.3cm] (mlpR) at (9.90, -1.85)
+  {\textbf{Wider SwiGLU FFN} ($d_{\text{ff}} = 3136 / 3200$)\\[1pt]{\scriptsize \textbf{+11.4\% / +13.6\%} capacity at $\le$ params}};
+
+% Right arrows (zero crossings!)
+\draw[arr] (xR.south) -- ++(0, -0.25) -| (qkvR.north);
+\draw[arr] (xR.south) -- ++(0, -0.25) -| (gR.north);
+\draw[arr] (qkvR.south) -- (mixR.north);
+\draw[arr] (mixR.south) -- (mixR.south |- onR.north);
+\draw[arr, draw=roarknavy] (gR.south) -- (gR.south |- onR.north)
+  node[midway, right, font=\scriptsize, text=roarknavy] {$g_h(x)$};
+\draw[arr] (onR.south) -- (oR.north);
+\draw[arr] (oR.south) -- (mlpR.north);
+
+% Panel background frames
+\begin{scope}[on background layer]
+  \node[panel, fit=(tL)(qkvL)(gL)(mlpL)] {};
+  \node[panel, draw=roarknavy!45, fill=roarknavy!3, fit=(tR)(qkvR)(gR)(mlpR)] {};
+\end{scope}
+
+\end{tikzpicture}%
+}

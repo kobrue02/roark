@@ -1,0 +1,33 @@
+# Local scratch, private notes, and OS files
+.DS_Store
+notes/
+*.swp
+*~
+
+# Python / virtualenvs
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Data, checkpoints, and cluster logs
+data/
+runs*/
+*.pt
+*.bin
+*.safetensors
+slurm/*.out
+slurm/*.err
+wandb/
+
+# LaTeX build artifacts (keep compiled paper/main.pdf)
+paper/*.aux
+paper/*.bbl
+paper/*.blg
+paper/*.log
+paper/*.out
+paper/*.toc
+paper/*.fls
+paper/*.fdb_latexmk
+paper/*.synctex.gz

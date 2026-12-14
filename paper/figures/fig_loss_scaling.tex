@@ -1,0 +1,115 @@
+% Clean SlimPajama-627B validation loss curves across 400M (15B) and 800M (32B)
+% Thin solid color-only lines (no markers) zoomed on the converged training regime.
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}
+% ---- Panel (a): 400M x 15B SlimPajama (5B - 15B) ----
+\begin{axis}[
+  name=l400,
+  width=7.8cm,
+  height=5.2cm,
+  xlabel={Training Tokens (Billions)},
+  ylabel={Validation Loss (nats $\downarrow$)},
+  xmin=5.0, xmax=15.3,
+  ymin=2.335, ymax=2.625,
+  grid=major,
+  grid style={dashed, gray!22},
+  legend pos=north east,
+  legend cell align=left,
+  legend style={font=\tiny, draw=gray!35, fill=white, fill opacity=0.95, row sep=0.2pt, inner sep=2pt},
+  tick label style={font=\footnotesize},
+  label style={font=\small},
+  title={\small (a) 400M $\times$ 15B SlimPajama ($T{=}2048$)},
+  every axis plot/.append style={line width=0.95pt, mark=none},
+]
+\addplot[color=roarkamber] coordinates {
+  (5.24, 2.5754) (5.77, 2.5523) (6.29, 2.5304) (6.82, 2.5130) (7.34, 2.4981)
+  (7.86, 2.4819) (8.39, 2.4668) (8.91, 2.4548) (9.44, 2.4428) (9.96, 2.4325)
+  (10.49, 2.4212) (11.01, 2.4116) (11.53, 2.4009) (12.06, 2.3920) (12.58, 2.3839)
+  (13.11, 2.3790) (13.63, 2.3749) (14.16, 2.3705) (14.68, 2.3665) (15.00, 2.3645)
+};
+\addlegendentry{Ark ($-$Gate) (365.0M)}
+
+\addplot[color=roarkteal] coordinates {
+  (5.24, 2.5639) (5.77, 2.5411) (6.29, 2.5208) (6.82, 2.5042) (7.34, 2.4918)
+  (7.86, 2.4770) (8.39, 2.4599) (8.91, 2.4492) (9.44, 2.4369) (9.96, 2.4262)
+  (10.49, 2.4152) (11.01, 2.4045) (11.53, 2.3952) (12.06, 2.3861) (12.58, 2.3789)
+  (13.11, 2.3744) (13.63, 2.3699) (14.16, 2.3662) (14.68, 2.3620) (15.00, 2.3603)
+};
+\addlegendentry{RoArk-Lite (341.8M)}
+
+\addplot[color=arkslate] coordinates {
+  (5.24, 2.5501) (5.77, 2.5315) (6.29, 2.5143) (6.82, 2.4989) (7.34, 2.4837)
+  (7.86, 2.4695) (8.39, 2.4577) (8.91, 2.4454) (9.44, 2.4331) (9.96, 2.4217)
+  (10.49, 2.4111) (11.01, 2.4017) (11.27, 2.3978)
+};
+\addlegendentry{Ark (366.6M)}
+
+\addplot[color=roarkred] coordinates {
+  (5.24, 2.5486) (5.77, 2.5270) (6.29, 2.5093) (6.82, 2.4914) (7.34, 2.4790)
+  (7.86, 2.4627) (8.39, 2.4463) (8.91, 2.4372) (9.44, 2.4258) (9.96, 2.4142)
+  (10.49, 2.4039) (11.01, 2.3931) (11.53, 2.3834) (12.06, 2.3738) (12.58, 2.3672)
+  (13.11, 2.3622) (13.63, 2.3582) (14.16, 2.3544) (14.68, 2.3498) (15.00, 2.3481)
+};
+\addlegendentry{RoArk ($-$LoRA) (365.1M)}
+
+\addplot[color=roarknavy, line width=1.15pt] coordinates {
+  (5.24, 2.5334) (5.77, 2.5153) (6.29, 2.4970) (6.82, 2.4814) (7.34, 2.4671)
+  (7.86, 2.4529) (8.39, 2.4401) (8.91, 2.4271) (9.44, 2.4163) (9.96, 2.4048)
+  (10.49, 2.3944) (11.01, 2.3849) (11.53, 2.3759) (12.06, 2.3720) (12.58, 2.3662)
+  (13.11, 2.3619) (13.63, 2.3550) (14.16, 2.3506) (14.68, 2.3482) (15.00, 2.3460)
+};
+\addlegendentry{\textbf{RoArk (365.4M)}}
+
+\node[font=\scriptsize\bfseries, text=roarknavy, fill=white, inner sep=1.5pt, anchor=west]
+  at (axis cs:5.25, 2.352) {$\Delta = -0.017$ vs.\ Ark @ 11.3B};
+\end{axis}
+
+% ---- Panel (b): 800M x 32B SlimPajama (10B - 30B) ----
+\begin{axis}[
+  at={(l400.east)},
+  anchor=west,
+  xshift=1.3cm,
+  width=7.8cm,
+  height=5.2cm,
+  xlabel={Training Tokens (Billions)},
+  xmin=10.0, xmax=30.5,
+  ymin=2.145, ymax=2.390,
+  grid=major,
+  grid style={dashed, gray!22},
+  legend pos=north east,
+  legend cell align=left,
+  legend style={font=\tiny, draw=gray!35, fill=white, fill opacity=0.95, row sep=0.2pt, inner sep=2pt},
+  tick label style={font=\footnotesize},
+  label style={font=\small},
+  title={\small (b) 800M $\times$ 32B SlimPajama ($T{=}4096$)},
+  every axis plot/.append style={line width=0.95pt, mark=none},
+]
+\addplot[color=arkslate] coordinates {
+  (10.49, 2.3491) (11.53, 2.3287) (12.58, 2.3102) (13.63, 2.2955) (14.68, 2.2884)
+  (15.73, 2.2739) (16.78, 2.2616) (17.83, 2.2510) (18.87, 2.2422) (19.92, 2.2302)
+  (20.97, 2.2228) (22.02, 2.2140) (23.07, 2.2015) (24.12, 2.1934) (25.17, 2.1876)
+  (26.21, 2.1823) (27.26, 2.1760) (28.31, 2.1717) (29.36, 2.1684)
+};
+\addlegendentry{Ark (757.7M)}
+
+\addplot[color=roarknavy, line width=1.15pt] coordinates {
+  (10.49, 2.3430) (11.53, 2.3214) (12.58, 2.3036) (13.63, 2.2873) (14.68, 2.2811)
+  (15.73, 2.2672) (16.78, 2.2546) (17.83, 2.2418) (18.87, 2.2332) (19.92, 2.2228)
+  (20.97, 2.2140) (22.02, 2.2043) (23.07, 2.1917) (24.12, 2.1842) (25.17, 2.1780)
+  (26.21, 2.1723) (27.26, 2.1661) (28.31, 2.1613) (29.36, 2.1569)
+};
+\addlegendentry{\textbf{RoArk (751.5M)}}
+
+\addplot[color=roarkred] coordinates {
+  (10.49, 2.3392) (11.53, 2.3195) (12.58, 2.3014) (13.63, 2.2851) (14.68, 2.2776)
+  (15.73, 2.2632) (16.78, 2.2519) (17.83, 2.2396) (18.87, 2.2304) (19.92, 2.2207)
+  (20.97, 2.2117) (22.02, 2.2025) (23.07, 2.1903) (24.12, 2.1831) (25.17, 2.1761)
+  (26.21, 2.1712) (27.26, 2.1652) (28.31, 2.1610)
+};
+\addlegendentry{\textbf{RoArk ($-$LoRA) (750.9M)}}
+
+\node[font=\scriptsize\bfseries, text=roarknavy, fill=white, inner sep=1.5pt, anchor=west]
+  at (axis cs:10.5, 2.162) {$\Delta = -0.0115$ vs.\ Ark @ 29.4B};
+\end{axis}
+\end{tikzpicture}%
+}

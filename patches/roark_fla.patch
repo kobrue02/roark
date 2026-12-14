@@ -1,0 +1,524 @@
+diff --git a/fla/layers/ark.py b/fla/layers/ark.py
+index a65d952..4fa754d 100644
+--- a/fla/layers/ark.py
++++ b/fla/layers/ark.py
+@@ -12,7 +12,7 @@ from fla.ops.ark.materialize import (
+     check_attention_matrix_size,
+ )
+ from fla.ops.ark.attention import ark_attention
+-from fla.modules.fused_norm_gate import rms_norm_with_projected_gate
++from fla.modules.fused_norm_gate import rms_norm_with_headwise_gate, rms_norm_with_projected_gate
+ from fla.modules.linear import Linear, Projection
+ from fla.ops.ark.projections import project_ark
+ 
+@@ -113,6 +113,8 @@ class Ark(nn.Module):
+         lora_rank_k: int,
+         use_output_gate: bool,
+         norm_eps: float,
++        headwise_output_gate: bool = False,
++        lin_qk_bias: bool = False,
+         gate_logit_normalizer: int,
+         layer_idx: Optional[int] = None,
+         router_threshold: float,
+@@ -145,6 +147,8 @@ class Ark(nn.Module):
+         self.key_dim   = self.num_heads * self.head_qk_dim
+         self.value_dim = self.num_heads * self.head_v_dim
+         self.use_output_gate = use_output_gate
++        self.headwise_output_gate = bool(headwise_output_gate)
++        self.lin_qk_bias = bool(lin_qk_bias)
+         self.use_output_norm = use_output_norm
+         self.layer_idx = layer_idx
+         self.lora_rank_q = int(lora_rank_q)
+@@ -177,6 +181,8 @@ class Ark(nn.Module):
+         }
+         if use_output_gate:
+             projections["g_proj"] = Projection(hidden_size, self.value_dim, amp_output_dtype=torch.float32)
++        elif self.headwise_output_gate:
++            projections["g_head_proj"] = Projection(hidden_size, self.num_heads, bias=True, amp_output_dtype=torch.float32)
+         if self.lora_rank_q:
+             projections["q_feature_preactivation"] = Projection(
+                 base_proj=projections["q_proj"], lora_dim=self.lora_rank_q,
+@@ -206,6 +212,16 @@ class Ark(nn.Module):
+         self._set_parameter_policies()
+         self.register_load_state_dict_post_hook(Ark._restore_parameter_policies)
+ 
++        self.g_head_proj = None
++        if self.lin_qk_bias:
++            self.q_lin_bias = nn.Parameter(torch.zeros(1, 1, self.num_heads, self.head_qk_dim))
++            self.k_lin_bias = nn.Parameter(torch.zeros(1, 1, self.num_kv_heads, self.head_qk_dim))
++            self.q_lin_bias._no_weight_decay = True
++            self.k_lin_bias._no_weight_decay = True
++        else:
++            self.q_lin_bias = None
++            self.k_lin_bias = None
++
+         if use_output_norm:
+             self.o_norm = (
+                 FusedRMSNormGated(self.head_v_dim, eps=norm_eps)
+@@ -344,13 +360,18 @@ class Ark(nn.Module):
+             assert projected.output_gate is not None, "output gating requires a projected gate"
+             gate = projected.output_gate.unflatten(-1, (self.num_heads, self.head_v_dim))
+ 
++        head_gate = projected.head_gate if (self.headwise_output_gate and not self.use_output_gate) else None
+         if self.use_output_norm:
+-            if gate is None:
+-                output = self.o_norm(output, workspace=norm_workspace)
+-            else:
++            if gate is not None:
+                 output = rms_norm_with_projected_gate(self.o_norm, output, gate)
++            elif head_gate is not None:
++                output = rms_norm_with_headwise_gate(self.o_norm, output, head_gate)
++            else:
++                output = self.o_norm(output, workspace=norm_workspace)
+         elif gate is not None:
+             output = output * F.silu(gate)
++        elif head_gate is not None:
++            output = output * torch.sigmoid(head_gate).unsqueeze(-1).to(output.dtype)
+ 
+         output = output.flatten(-2)
+         output = self.o_proj(output, load_weights_early=load_output_weights_early)["output"]
+diff --git a/fla/layers/gla.py b/fla/layers/gla.py
+index 32a21f3..1685df5 100644
+--- a/fla/layers/gla.py
++++ b/fla/layers/gla.py
+@@ -84,6 +84,7 @@ class GatedLinearAttention(nn.Module):
+         conv_size: int = 4,
+         conv_bias: bool = False,
+         use_output_gate: bool = True,
++        headwise_output_gate: bool = False,
+         gate_fn: str = 'swish',
+         elementwise_affine: Optional[bool] = True,
+         norm_eps: float = 1e-5,
+@@ -109,6 +110,7 @@ class GatedLinearAttention(nn.Module):
+         self.conv_size = conv_size
+         self.conv_bias = conv_bias
+         self.use_output_gate = use_output_gate
++        self.headwise_output_gate = bool(headwise_output_gate)
+ 
+         self.key_dim = int(hidden_size * expand_k)
+         self.value_dim = int(hidden_size * expand_v)
+@@ -159,6 +161,10 @@ class GatedLinearAttention(nn.Module):
+             "output": Projection(gate_low_rank_dim, self.key_dim_per_group, bias=True),
+         }, pack=False)
+         self.o_proj = Linear({"output": Projection(self.value_dim, hidden_size)}, pack=False)
++        if self.headwise_output_gate and not self.use_output_gate:
++            self.g_head_proj = nn.Linear(hidden_size, self.num_heads, bias=True)
++        else:
++            self.g_head_proj = None
+ 
+         if gate_fn == 'swish' and fuse_norm and use_output_gate:
+             self.g_norm_swish_gate = FusedRMSNormGated(
+@@ -313,7 +319,10 @@ class GatedLinearAttention(nn.Module):
+                 o = rearrange(self.g_norm(o), '... h d -> ... (h d)')
+                 o = o * self.gate_fn(g)
+         else:
+-            o = rearrange(self.g_norm(o), '... h d -> ... (h d)')
++            o = self.g_norm(o)
++            if self.g_head_proj is not None:
++                o = o * torch.sigmoid(self.g_head_proj(hidden_states)).unsqueeze(-1).to(o.dtype)
++            o = rearrange(o, '... h d -> ... (h d)')
+         o = self.o_proj(o)["output"]
+         if attention_mask is not None:
+             o = pad_input(o.squeeze(0), indices, batch_size, q_len)
+diff --git a/fla/models/ark/configuration_ark.py b/fla/models/ark/configuration_ark.py
+index 63a60cf..6a30846 100644
+--- a/fla/models/ark/configuration_ark.py
++++ b/fla/models/ark/configuration_ark.py
+@@ -34,6 +34,9 @@ class ArkConfig(PretrainedConfig):
+         router_threshold: float = 0.5,
+         router_bias: bool = False,
+         use_output_gate: bool = True,
++        headwise_output_gate: bool = False,
++        lin_qk_bias: bool = False,
++        batch_pooled_budget: bool = False,
+         use_output_norm: bool = True,
+         hidden_act: str = "swish",
+         norm_eps: float = 1e-6,
+@@ -89,6 +92,9 @@ class ArkConfig(PretrainedConfig):
+         self.router_threshold = router_threshold
+         self.router_bias = bool(router_bias)
+         self.use_output_gate = use_output_gate
++        self.headwise_output_gate = bool(headwise_output_gate)
++        self.lin_qk_bias = bool(lin_qk_bias)
++        self.batch_pooled_budget = bool(batch_pooled_budget)
+         self.use_output_norm = use_output_norm
+         self.hidden_act = hidden_act
+         self.norm_eps = norm_eps
+diff --git a/fla/models/ark/modeling_ark.py b/fla/models/ark/modeling_ark.py
+index 7a2946f..790a4bb 100644
+--- a/fla/models/ark/modeling_ark.py
++++ b/fla/models/ark/modeling_ark.py
+@@ -113,6 +113,8 @@ class ArkBlock(nn.Module):
+             router_threshold=config.router_threshold,
+             router_bias=config.router_bias,
+             use_output_gate=config.use_output_gate,
++            headwise_output_gate=config.headwise_output_gate,
++            lin_qk_bias=config.lin_qk_bias,
+             use_output_norm=config.use_output_norm,
+             norm_eps=config.norm_eps,
+             gate_logit_normalizer=config.gate_logit_normalizer,
+diff --git a/fla/models/gla/configuration_gla.py b/fla/models/gla/configuration_gla.py
+index 52ae78c..684af6b 100644
+--- a/fla/models/gla/configuration_gla.py
++++ b/fla/models/gla/configuration_gla.py
+@@ -25,6 +25,7 @@ class GLAConfig(PretrainedConfig):
+         use_short_conv: bool = False,
+         conv_size: int = 4,
+         use_output_gate: bool = True,
++        headwise_output_gate: bool = False,
+         clamp_min: Optional[float] = None,
+         hidden_act: str = "swish",
+         max_position_embeddings: int = 2048,
+@@ -59,6 +60,7 @@ class GLAConfig(PretrainedConfig):
+         self.use_short_conv = use_short_conv
+         self.conv_size = conv_size
+         self.use_output_gate = use_output_gate
++        self.headwise_output_gate = bool(headwise_output_gate)
+         self.clamp_min = clamp_min
+         self.hidden_act = hidden_act
+         self.max_position_embeddings = max_position_embeddings
+diff --git a/fla/models/gla/modeling_gla.py b/fla/models/gla/modeling_gla.py
+index 7fba583..cf6acbc 100644
+--- a/fla/models/gla/modeling_gla.py
++++ b/fla/models/gla/modeling_gla.py
+@@ -63,6 +63,7 @@ class GLABlock(nn.Module):
+                 use_short_conv=config.use_short_conv,
+                 conv_size=config.conv_size,
+                 use_output_gate=config.use_output_gate,
++                headwise_output_gate=getattr(config, 'headwise_output_gate', False),
+                 gate_fn=config.hidden_act,
+                 elementwise_affine=config.elementwise_affine,
+                 norm_eps=config.norm_eps,
+diff --git a/fla/modules/fused_norm_gate.py b/fla/modules/fused_norm_gate.py
+index 3db695a..1c3e2d9 100644
+--- a/fla/modules/fused_norm_gate.py
++++ b/fla/modules/fused_norm_gate.py
+@@ -1408,3 +1408,272 @@ def rms_norm_with_projected_gate(
+         return _ProjectedGate.apply(x, gate, module.weight, module.bias, module.activation, module.eps, True)
+     output, _ = _projected_gate_forward(x, gate, module.weight, module.bias, module.activation, module.eps, False)
+     return output
++
++
++# ---- Fused RMSNorm + Scalar Per-Head Sigmoid Valve (RoArk) ----
++
++@triton.heuristics({
++    'HAS_WEIGHT': lambda args: args['w'] is not None,
++})
++@triton.jit(do_not_specialize=["T"])
++def rms_norm_headwise_gate_fwd_kernel(
++    x,
++    g,
++    y,
++    w,
++    rstd,
++    eps: tl.constexpr,
++    T,
++    D: tl.constexpr,
++    BT: tl.constexpr,
++    BD: tl.constexpr,
++    HAS_WEIGHT: tl.constexpr,
++    G_HEADS: tl.constexpr,
++    G_TOKEN_STRIDE: tl.constexpr,
++):
++    i_t = tl.program_id(0)
++    o_d = tl.arange(0, BD)
++    m_d = o_d < D
++
++    p_x = tl.make_block_ptr(x, (T, D), (D, 1), (i_t * BT, 0), (BT, BD), (1, 0))
++    b_x = tl.load(p_x, boundary_check=(0, 1)).to(tl.float32)
++    b_xbar = tl.where(m_d[None, :], b_x, 0.0)
++    b_var = tl.sum(b_xbar * b_xbar, axis=1) / D
++    b_rstd = 1.0 / tl.sqrt(b_var + tl.full((), eps, tl.float32))
++
++    if rstd is not None:
++        p_rstd = tl.make_block_ptr(rstd, (T,), (1,), (i_t * BT,), (BT,), (0,))
++        tl.store(p_rstd, b_rstd.to(p_rstd.dtype.element_ty), boundary_check=(0,))
++
++    b_y = b_x * b_rstd[:, None]
++    if HAS_WEIGHT:
++        b_w = tl.load(w + o_d, mask=m_d).to(tl.float32)
++        b_y = b_y * b_w[None, :]
++
++    rows = i_t * BT + tl.arange(0, BT)
++    g_off = (rows // G_HEADS).to(tl.int64) * G_TOKEN_STRIDE + (rows % G_HEADS)
++    b_g = tl.load(g + g_off, mask=(rows < T), other=0.0).to(tl.float32)
++    b_y = b_y * tl.sigmoid(b_g)[:, None]
++
++    p_y = tl.make_block_ptr(y, (T, D), (D, 1), (i_t * BT, 0), (BT, BD), (1, 0))
++    tl.store(p_y, b_y.to(p_y.dtype.element_ty), boundary_check=(0, 1))
++
++
++@triton.heuristics({
++    'HAS_WEIGHT': lambda args: args['w'] is not None,
++})
++@triton.jit
++def rms_norm_headwise_gate_fwd_kernel1(
++    x,
++    g,
++    y,
++    w,
++    rstd,
++    eps: tl.constexpr,
++    D: tl.constexpr,
++    BD: tl.constexpr,
++    HAS_WEIGHT: tl.constexpr,
++    G_HEADS: tl.constexpr,
++    G_BATCH_STRIDE: tl.constexpr,
++):
++    i_t = tl.program_id(0)
++    x += i_t * D
++    y += i_t * D
++    o_d = tl.arange(0, BD)
++    m_d = o_d < D
++
++    b_x = tl.load(x + o_d, mask=m_d, other=0.0).to(tl.float32)
++    b_xbar = tl.where(m_d, b_x, 0.0)
++    b_var = tl.sum(b_xbar * b_xbar, axis=0) / D
++    b_rstd = 1.0 / tl.sqrt(b_var + tl.full((), eps, tl.float32))
++    if rstd is not None:
++        tl.store(rstd + i_t, b_rstd)
++
++    b_y = b_x * b_rstd
++    if HAS_WEIGHT:
++        b_w = tl.load(w + o_d, mask=m_d).to(tl.float32)
++        b_y = b_y * b_w
++
++    g_off = (i_t // G_HEADS).to(tl.int64) * G_BATCH_STRIDE + (i_t % G_HEADS)
++    b_g = tl.load(g + g_off).to(tl.float32)
++    b_y = b_y * tl.sigmoid(b_g)
++
++    tl.store(y + o_d, b_y, mask=m_d)
++
++
++@triton.heuristics({
++    'HAS_WEIGHT': lambda args: args['w'] is not None,
++})
++@triton.autotune(
++    configs=[
++        triton.Config({'BT': BT}, num_warps=num_warps)
++        for BT in [16, 32, 64]
++        for num_warps in [4, 8]
++    ],
++    key=['D', 'NB', 'HAS_WEIGHT'],
++)
++@triton.jit(do_not_specialize=["T", "BS", "NB"])
++def rms_norm_headwise_gate_bwd_kernel(
++    x,
++    g,
++    w,
++    dy,
++    dx,
++    dg,
++    dw,
++    rstd,
++    T,
++    BS,
++    D: tl.constexpr,
++    BT: tl.constexpr,
++    BD: tl.constexpr,
++    NB,
++    HAS_WEIGHT: tl.constexpr,
++):
++    i_s = tl.program_id(0)
++    o_d = tl.arange(0, BD)
++    m_d = o_d < D
++    if HAS_WEIGHT:
++        b_w = tl.load(w + o_d, mask=m_d).to(tl.float32)
++    if dw is not None:
++        b_dw = tl.zeros((BT, BD), dtype=tl.float32)
++
++    T_end = min(i_s * BS + BS, T)
++    for i_t in range(i_s * BS, T_end, BT):
++        rows = i_t + tl.arange(0, BT)
++        m_t = rows < T_end
++
++        p_x = tl.make_block_ptr(x, (T_end, D), (D, 1), (i_t, 0), (BT, BD), (1, 0))
++        p_dy = tl.make_block_ptr(dy, (T_end, D), (D, 1), (i_t, 0), (BT, BD), (1, 0))
++        b_x = tl.load(p_x, boundary_check=(0, 1)).to(tl.float32)
++        b_dy = tl.load(p_dy, boundary_check=(0, 1)).to(tl.float32)
++        b_g = tl.load(g + rows, mask=m_t, other=0.0).to(tl.float32)
++        b_rstd = tl.load(rstd + rows, mask=m_t, other=0.0).to(tl.float32)
++
++        b_xhat = tl.where(m_d[None, :], b_x * b_rstd[:, None], 0.0)
++        b_y = b_xhat * b_w[None, :] if HAS_WEIGHT else b_xhat
++        b_sig = tl.sigmoid(b_g)
++
++        if dg is not None:
++            b_dg = tl.sum(b_dy * b_y, axis=1) * b_sig * (1.0 - b_sig)
++            tl.store(dg + rows, b_dg.to(dg.dtype.element_ty), mask=m_t)
++
++        b_dy_gated = b_dy * b_sig[:, None]
++        if dw is not None:
++            b_dw += tl.where(m_t[:, None], b_dy_gated * b_xhat, 0.0)
++
++        if dx is not None:
++            b_wdy = b_dy_gated * b_w[None, :] if HAS_WEIGHT else b_dy_gated
++            b_c1 = tl.sum(b_xhat * b_wdy, axis=1) / D
++            b_dx = (b_wdy - b_xhat * b_c1[:, None]) * b_rstd[:, None]
++            p_dx = tl.make_block_ptr(dx, (T_end, D), (D, 1), (i_t, 0), (BT, BD), (1, 0))
++            tl.store(p_dx, b_dx.to(p_dx.dtype.element_ty), boundary_check=(0, 1))
++
++    if dw is not None:
++        tl.store(dw + i_s * D + o_d, tl.sum(b_dw, axis=0), mask=m_d)
++
++
++def _headwise_gate_forward(x, g, w, eps, needs_grad):
++    shape = x.shape
++    x = x.contiguous()
++    D = shape[-1]
++    H = shape[-2]
++    T = x.numel() // D
++    y = torch.empty_like(x)
++    r = torch.empty(T, device=x.device, dtype=torch.float32) if needs_grad else None
++    bt = 32 if D <= 64 and T >= 4096 else 16
++    nw = 4 if D <= 128 and T >= 4096 else (8 if D <= 64 else 16)
++    bd = triton.next_power_of_2(D)
++    if T:
++        if shape[1] == 1:
++            rms_norm_headwise_gate_fwd_kernel1[(T,)](
++                x, g, y, w, r, eps, D, bd,
++                G_HEADS=H, G_BATCH_STRIDE=g.stride(0),
++                num_warps=_gated_norm_row_warps(T, D),
++            )
++        else:
++            rms_norm_headwise_gate_fwd_kernel[(triton.cdiv(T, bt),)](
++                x, g, y, w, r, eps, T, D, bt, bd,
++                G_HEADS=H, G_TOKEN_STRIDE=g.stride(1),
++                num_warps=nw,
++            )
++    return y, r
++
++
++def _headwise_gate_backward(dy, x, g, w, rstd, compute_x, compute_g, compute_w):
++    T, D = x.shape
++    dx = torch.empty_like(x) if compute_x else None
++    dg = torch.empty_like(g) if compute_g else None
++    bd = triton.next_power_of_2(D)
++    ns = _CONV_MP_COUNT
++    bs = max(1, math.ceil(T / ns))
++    dw = torch.empty((ns, D), dtype=torch.float32, device=w.device) if (w is not None and compute_w) else None
++    nb = min(4, triton.cdiv(T, 2048))
++    if T:
++        rms_norm_headwise_gate_bwd_kernel[(ns,)](
++            x=x, g=g, w=w, dy=dy, dx=dx, dg=dg, dw=dw, rstd=rstd,
++            T=T, BS=bs, D=D, BD=bd, NB=nb,
++        )
++    dw, _ = finalize_norm_grads(dw, None, w, None)
++    return dx, dg, dw
++
++
++class _HeadwiseGate(torch.autograd.Function):
++
++    @staticmethod
++    def forward(ctx, x, g, w, eps):
++        x_c = x.contiguous()
++        y, r = _headwise_gate_forward(x_c, g, w, eps, True)
++        ctx.save_for_backward(x_c.view(-1, x_c.shape[-1]), g.contiguous().view(-1), w, r)
++        ctx.x_shape = x.shape
++        ctx.g_shape = g.shape
++        return y
++
++    @staticmethod
++    def backward(ctx, dy):
++        x, g, w, r = ctx.saved_tensors
++        dx, dg, dw = _headwise_gate_backward(
++            dy.contiguous().view_as(x), x, g, w, r,
++            compute_x=ctx.needs_input_grad[0],
++            compute_g=ctx.needs_input_grad[1],
++            compute_w=ctx.needs_input_grad[2],
++        )
++        return (
++            dx.view(ctx.x_shape) if dx is not None else None,
++            dg.view(ctx.g_shape) if dg is not None else None,
++            dw,
++            None,
++        )
++
++
++def rms_norm_with_headwise_gate(
++    module: nn.Module,
++    x: torch.Tensor,
++    gate: torch.Tensor,
++) -> torch.Tensor:
++    """Fused RMSNorm + scalar per-head sigmoid gate reading packed projection views directly."""
++    from fla.modules.layernorm import RMSNorm as _RMSNorm
++
++    if (
++        type(module) is not _RMSNorm
++        or module._forward_hooks
++        or module._forward_pre_hooks
++        or 'forward' in module.__dict__
++        or hasattr(module, 'parametrizations')
++        or (module.weight is not None and not module.weight.is_contiguous())
++        or x.ndim != 4
++        or gate.ndim != 3
++        or gate.shape != x.shape[:3]
++        or gate.stride(-1) != 1
++        or x.shape[-1] > 512
++        or (x.shape[1] != 1 and gate.shape[0] != 1 and gate.stride(0) != gate.shape[1] * gate.stride(1))
++    ):
++        out = module(x)
++        return out * torch.sigmoid(gate).unsqueeze(-1).to(out.dtype)
++    needs_grad = torch.is_grad_enabled() and any(
++        t is not None and t.requires_grad for t in (x, gate, module.weight)
++    )
++    if needs_grad:
++        return _HeadwiseGate.apply(x, gate, module.weight, module.eps)
++    output, _ = _headwise_gate_forward(x, gate, module.weight, module.eps, False)
++    return output
+diff --git a/fla/ops/ark/projections.py b/fla/ops/ark/projections.py
+index dad53fe..cdbd378 100644
+--- a/fla/ops/ark/projections.py
++++ b/fla/ops/ark/projections.py
+@@ -38,6 +38,7 @@ class ArkProjectionOutputs(NamedTuple):
+     decay_logits: torch.Tensor
+     router_logits: torch.Tensor
+     output_gate: torch.Tensor | None
++    head_gate: torch.Tensor | None = None
+ 
+ 
+ def project_ark(layer, hidden_states, *, is_decode=False) -> ArkProjectionOutputs:
+@@ -56,4 +57,5 @@ def project_ark(layer, hidden_states, *, is_decode=False) -> ArkProjectionOutput
+     )
+     q, k, v, q_feature, k_feature = _prepare_qkv_features(layer, projected)
+     return ArkProjectionOutputs(q, k, v, q_feature, k_feature,
+-                                projected["f_proj"], projected["router_proj"], projected.get("g_proj"))
++                                projected["f_proj"], projected["router_proj"],
++                                projected.get("g_proj"), projected.get("g_head_proj"))
+diff --git a/fla/ops/ark/qk_normalization.py b/fla/ops/ark/qk_normalization.py
+index 4886ca2..5d2c259 100644
+--- a/fla/ops/ark/qk_normalization.py
++++ b/fla/ops/ark/qk_normalization.py
+@@ -63,7 +63,7 @@ def normalize_ark(
+             values, recurrent_features = grouped_norms(inputs, modules, log_mode=layer.feature_map)
+             q_pre, k_pre, q, k = values
+         else:
+-            keep_preactivations = retain_preactivations or layer.training or torch.is_grad_enabled()
++            keep_preactivations = retain_preactivations or layer.training or torch.is_grad_enabled() or getattr(layer, "lin_qk_bias", False)
+             values = qk_norm(
+                 inputs,
+                 modules,
+@@ -73,7 +73,13 @@ def normalize_ark(
+             )
+             q_pre, k_pre, q, k = values[:4]
+             recurrent_features = values[4:]
+-    if recurrent_features is None:
++    if getattr(layer, "lin_qk_bias", False):
++        q_pre = q_pre + layer.q_lin_bias.to(q_pre.dtype)
++        k_pre = k_pre + layer.k_lin_bias.to(k_pre.dtype)
++        recurrent_features = (layer.log_feature_fn(q_pre), layer.log_feature_fn(k_pre))
++        if bf16_logs:
++            recurrent_features = tuple(feature.to(torch.bfloat16) for feature in recurrent_features)
++    elif recurrent_features is None:
+         recurrent_features = (layer.log_feature_fn(q_pre), layer.log_feature_fn(k_pre))
+         if bf16_logs:
+             recurrent_features = tuple(feature.to(torch.bfloat16) for feature in recurrent_features)
+@@ -221,7 +227,7 @@ def normalize_for_cache_append(
+ ) -> ArkNormalizedFeatures | None:
+     """Launch Ark's decode norms with early release for its fused cache append."""
+     mode = layer.feature_map
+-    if not layer.qk_norm or mode not in ("1+elu", "relu", "exp"):
++    if not layer.qk_norm or mode not in ("1+elu", "relu", "exp") or getattr(layer, "lin_qk_bias", False):
+         return None
+     mods = (layer.q_norm_lin, layer.k_norm_lin, layer.q_norm_attn, layer.k_norm_attn)
+     eps = mods[0].eps if type(mods[0]) is RMSNorm else None
