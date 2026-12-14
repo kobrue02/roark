@@ -6,7 +6,7 @@
 \usepackage{amsmath,amssymb,amsfonts}
 \usepackage{booktabs,multirow,array,colortbl}
 \usepackage{caption}
-\usepackage[numbers,sort&compress]{natbib}
+\usepackage[authoryear,round]{natbib}
 \usepackage{xcolor}
 \usepackage[colorlinks=true,linkcolor=roarknavy,citecolor=roarkteal!85!black,urlcolor=roarknavy]{hyperref}
 
@@ -149,7 +149,7 @@ Because \ark{} also attaches rank-64 LoRA adapters before linear-branch QK-RMSNo
 \label{sec:setup}
 
 All models are trained from scratch on \textbf{SlimPajama-627B}~\citep{soboleva2023slimpajama} using \ark{}'s exact Appendix~A.1 recipe~\citep{bick2026ark} and native Hopper SM90 Triton kernels.
-We use the \texttt{fla-hub/transformer-1.3B-100B} 32K Llama tokenizer with untied input/output embeddings, AdamW ($\beta_1{=}0.9, \beta_2{=}0.95, \epsilon{=}10^{-15}$, weight decay $0.1$), a global batch size of 256 sequences, and a cosine schedule decaying to $0.1\times$ peak learning rate.
+We use the 32K Llama tokenizer (\texttt{fla-hub/\allowbreak transformer-1.3B-100B}) with untied input/output embeddings, AdamW ($\beta_1{=}0.9, \beta_2{=}0.95, \epsilon{=}10^{-15}$, weight decay $0.1$), a global batch size of 256 sequences, and a cosine schedule decaying to $0.1\times$ peak learning rate.
 Our scaling ladder spans \textbf{400M $\times$ 15B} ($T{=}2048$, $\mathrm{lr}{=}4\times 10^{-4}$, 1,024 warmup, $4\times$ H100 DDP), \textbf{800M $\times$ 32B} ($T{=}4096$, $\mathrm{lr}{=}4\times 10^{-4}$, 1,024 warmup, $8\times$ H100 DDP), and \textbf{2B $\times$ 50B} ($T{=}8192$, $\mathrm{lr}{=}2\times 10^{-4}$, 2,048 warmup, $16\times$ H100 FSDP2), alongside a 400M \textsc{GLA} vs.\ \textsc{GLA + Head Gate} pair to test cross-architecture generality.
 
 We evaluate checkpoints on zero-shot \texttt{lm-eval}~\citep{gao2024lmeval} (LAMBADA, PIQA, HellaSwag, WinoGrande, ARC-e, ARC-c, and BoolQ, reporting the 5-task average matching \ark{} Table~17), Based recall~\citep{arora2024based} (SWDE, FDA, SQuAD-Completion), and RULER~\citep{hsieh2024ruler} NIAH-1/2/3 at 1K--8K via \texttt{StaticArkCache} with logged empirical KV retention.
@@ -159,7 +159,7 @@ Long-context decoding throughput is measured on a single H100 with CUDA graphs e
 \section{SlimPajama-627B Scaling Results}
 \label{sec:results}
 
-Table~\ref{tab:main_sp} and Figure~\ref{fig:loss_scaling} report our SlimPajama-627B results alongside our matched \ark{} reproduction and \citet{bick2026ark}'s published reference numbers.
+Table~\ref{tab:main_sp} and Figure~\ref{fig:loss_scaling} report our SlimPajama-627B results alongside our matched \ark{} reproduction and the published reference numbers of \citet{bick2026ark}.
 
 \begin{figure}[t]
   \centering
