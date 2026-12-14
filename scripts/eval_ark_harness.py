@@ -576,6 +576,50 @@ def main() -> None:
     if "lm_eval" in report:
         print("LM-EVAL SUMMARY:", json.dumps(report["lm_eval"], indent=2), flush=True)
 
+    # Best-effort W&B summary upload so all eval numbers are viewable even if cluster SSH is offline
+    try:
+        import wandb
+
+        run_label = f"{hf_dir.parent.parent.name}/{hf_dir.parent.name}"
+        flat: dict[str, float] = {}
+        tasks_map = report.get("lm_eval", {}).get("tasks", {})
+        for tname, tdict in tasks_map.items():
+            for mk, mv in tdict.items():
+                if isinstance(mv, (int, float)) and not mk.endswith("_stderr,none"):
+                    clean_k = mk.replace(",none", "")
+                    flat[f"lm/{tname}/{clean_k}"] = float(mv)
+        # Compute paper 5-Avg (PIQA, HellaSwag norm, WinoGrande, ARC-e, ARC-c norm) if present
+        req5 = [
+            ("piqa", "acc,none"),
+            ("hellaswag", "acc_norm,none"),
+            ("winogrande", "acc,none"),
+            ("arc_easy", "acc,none"),
+            ("arc_challenge", "acc_norm,none"),
+        ]
+        if all(t in tasks_map and m in tasks_map[t] for t, m in req5):
+            flat["lm/5_avg"] = sum(float(tasks_map[t][m]) for t, m in req5) / 5.0
+        for ntask, ndict in report.get("niah", {}).get("results", {}).items():
+            for ctx_s, cdict in ndict.items():
+                if isinstance(cdict, dict):
+                    for mk in ("em", "prefix4", "kv_frac"):
+                        if mk in cdict and isinstance(cdict[mk], (int, float)):
+                            flat[f"niah/{ntask}/{ctx_s}/{mk}"] = float(cdict[mk])
+        if flat:
+            wb = wandb.init(
+                project="roark-evals",
+                name=f"eval-{run_label}",
+                config={"hf_dir": str(hf_dir), "meta": export_meta},
+                settings=wandb.Settings(init_timeout=90),
+                reinit=True,
+            )
+            wb.log(flat, step=0)
+            for k, v in flat.items():
+                wb.summary[k] = v
+            wb.finish()
+            print(f"[wandb] Logged {len(flat)} eval metrics to roark-evals ({run_label})", flush=True)
+    except Exception as exc:
+        print(f"[warn] W&B eval upload skipped ({exc})", flush=True)
+
 
 if __name__ == "__main__":
     main()

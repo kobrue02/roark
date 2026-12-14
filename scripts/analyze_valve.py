@@ -319,6 +319,35 @@ def main() -> None:
     if "niah_spans" in report:
         print("NIAH SPANS:", json.dumps({k: v for k, v in report["niah_spans"].items() if k != "top_selective_heads"}, indent=2))
 
+    # Best-effort W&B summary upload
+    try:
+        import wandb
+
+        run_label = f"{hf_dir.parent.parent.name}/{hf_dir.parent.name}"
+        flat: dict[str, float] = {}
+        for k, v in report.get("prose", {}).items():
+            if isinstance(v, (int, float)):
+                flat[f"probe/prose/{k}"] = float(v)
+        for sec in ("span_gate_mean", "span_kv_retention"):
+            for sk, sv in report.get("niah_spans", {}).get(sec, {}).items():
+                if isinstance(sv, (int, float)):
+                    flat[f"probe/{sec}/{sk}"] = float(sv)
+        if flat:
+            wb = wandb.init(
+                project="roark-evals",
+                name=f"probe-{run_label}",
+                config={"hf_dir": str(hf_dir), "gate_kind": gate_kind},
+                settings=wandb.Settings(init_timeout=90),
+                reinit=True,
+            )
+            wb.log(flat, step=0)
+            for k, v in flat.items():
+                wb.summary[k] = v
+            wb.finish()
+            print(f"[wandb] Logged {len(flat)} probe metrics to roark-evals ({run_label})", flush=True)
+    except Exception as exc:
+        print(f"[warn] W&B probe upload skipped ({exc})", flush=True)
+
 
 if __name__ == "__main__":
     main()
